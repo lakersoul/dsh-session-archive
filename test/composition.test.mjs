@@ -14,7 +14,7 @@ import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,7 +39,7 @@ function test(label, fn) {
 function dshBin() {
   const candidates = [
     process.env.DSH_BIN,
-    '/home/user/.local/bin/dsh',
+    join(homedir(), '.local', 'bin', 'dsh'),
   ].filter(Boolean)
   for (const c of candidates) if (existsSync(c)) return c
   return 'dsh'
@@ -69,13 +69,16 @@ function makeIsolatedHome({ extraPatch = null } = {}) {
     writeFileSync(join(profileDir, 'cordis.patch.yml'), extraPatch, 'utf8')
   }
   // 让 <profile>/node_modules/<name> 指回本包（等同 install.mjs 做的事）
-  symlinkSync(PKG_DIR, join(profileDir, 'node_modules', NAME), 'dir')
+  symlinkSync(PKG_DIR, join(profileDir, 'node_modules', NAME), process.platform === 'win32' ? 'junction' : 'dir')
   return { home, profileDir }
 }
 
 function dumpConfig(home) {
-  return spawnSync(dshBin(), ['--profile', 'probe', '--dump-config'], {
+  const bin = dshBin()
+  const isJs = bin.endsWith('.js')
+  return spawnSync(isJs ? process.execPath : bin, [...(isJs ? [bin] : []), '--profile', 'probe', '--dump-config'], {
     encoding: 'utf8',
+    shell: !isJs && process.platform === 'win32',
     env: { ...process.env, DSH_HOME: home },
     timeout: 120_000,
   })

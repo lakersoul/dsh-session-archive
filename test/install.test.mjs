@@ -144,7 +144,7 @@ console.log('\n[3b] ★ 相对符号链接：解析正确即视为已就绪（�
   const link = join(sandbox, 'node_modules', NAME)
   rmSync(link, { force: true })
   const rel = relative(dirname(link), PKG_DIR)
-  symlinkSync(rel, link, 'dir')
+  symlinkSync(process.platform === 'win32' ? PKG_DIR : rel, link, process.platform === 'win32' ? 'junction' : 'dir')
 
   const literal = readlinkSync(link)
   test('链接字面量确实是相对的', () => assert.ok(!literal.startsWith('/'), literal))

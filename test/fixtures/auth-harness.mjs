@@ -108,7 +108,17 @@ export function apply(ctx) {
             }
           }
 
-          session = sessions.prepare(sessionId, {
+          const sessionData = c.get('sessionData')
+          if (sessionData !== undefined) {
+            const data = await sessionData.open(sessionId, { mode: 'write' })
+            session = sessions.prepare(data, { mode: 'restore' })
+            let unlisten
+            unlisten = c.on('session/disposed', async (closed) => {
+              if (closed !== session) return
+              unlisten?.()
+              await data.close()
+            })
+          } else session = sessions.prepare(sessionId, {
             seed: [],
             meta: header,
             inheritedEventCount: 0,

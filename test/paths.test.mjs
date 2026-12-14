@@ -9,6 +9,7 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { join } from 'node:path'
 import {
   compressionSuffix,
   encodeSegment,
@@ -36,15 +37,15 @@ function test(label, fn) {
   }
 }
 
-console.log('\n[1] projectKey 对照本机真实项目目录名')
-const REAL_PROJECT_DIRS = [
+console.log('\n[1] projectKey 对照典型项目路径编码')
+const SAMPLE_PROJECT_DIRS = [
   ['/home/user', '--home-user--'],
   ['/home/user/.local/bin', '--home-user-.local-bin--'],
   ['/home/user/workspace/alpha', '--home-user-workspace-alpha--'],
   ['/home/user/workspace/beta', '--home-user-workspace-beta--'],
   ['/home/user/workspace/demo', '--home-user-workspace-demo--'],
 ]
-for (const [cwd, expected] of REAL_PROJECT_DIRS) {
+for (const [cwd, expected] of SAMPLE_PROJECT_DIRS) {
   test(`${cwd} → ${expected}`, () => assert.equal(projectKey(cwd), expected))
 }
 
@@ -97,18 +98,18 @@ test('空串抛错', () => {
 console.log('\n[4] 目录与日志文件拼装')
 test('projectDir 正常', () => {
   assert.equal(projectDir('/root', '/home/user/workspace/demo'),
-    '/root/--home-user-workspace-demo--')
+    join('/root', '--home-user-workspace-demo--'))
 })
 test('projectDir 无 cwd 走 _no-cwd（与宿主一致）', () => {
-  assert.equal(projectDir('/root', undefined), '/root/_no-cwd')
+  assert.equal(projectDir('/root', undefined), join('/root', '_no-cwd'))
 })
 test('projectDir 在 null 时按无 cwd 处理', () => {
-  assert.equal(projectDir('/root', null), '/root/_no-cwd')
+  assert.equal(projectDir('/root', null), join('/root', '_no-cwd'))
 })
 test('sessionDir 组合正确', () => {
   assert.equal(
     sessionDir('/root', '/home/user', 'session-abc'),
-    '/root/--home-user--/session-abc',
+    join('/root', '--home-user--', 'session-abc'),
   )
 })
 test('日志文件名与本机磁盘一致', () => {
@@ -146,13 +147,13 @@ console.log('\n[6] candidateSessionDirs：候选而非单值')
 test('优先返回记录的原始路径', () => {
   const out = candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1', originalSessionDir: '/x/y/s1' })
   assert.equal(out[0], '/x/y/s1')
-  assert.ok(out.includes('/root/--a--/s1'))
+  assert.ok(out.includes(join('/root', '--a--', 's1')))
 })
 test('无原始路径时退回现算', () => {
-  assert.deepEqual(candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1' }), ['/root/--a--/s1'])
+  assert.deepEqual(candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1' }), [join('/root', '--a--', 's1')])
 })
 test('去重', () => {
-  const out = candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1', originalSessionDir: '/root/--a--/s1' })
+  const out = candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1', originalSessionDir: join('/root', '--a--', 's1') })
   assert.equal(out.length, 1)
 })
 test('没有任何可用输入时返回空数组（调用方须拒绝删除）', () => {

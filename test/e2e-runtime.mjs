@@ -18,15 +18,15 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
 const NAME = 'dsh-session-archive'
-const REAL_PROFILE = join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.dsh', 'profiles', 'web')
-const PORT = 3099
+const REAL_PROFILE = process.env.SA_REAL_PROFILE || join(homedir(), '.dsh', 'profiles', 'web')
+const PORT = Number(process.env.SA_E2E_PORT || 4092)
 
 let passed = 0
 let failed = 0
@@ -54,14 +54,14 @@ function buildIsolatedHome() {
     if (entry.name.startsWith('.')) continue
     const target = join(realNm, entry.name)
     try {
-      symlinkSync(target, join(nm, entry.name), 'dir')
+      symlinkSync(target, join(nm, entry.name), process.platform === 'win32' ? 'junction' : 'dir')
       linked++
     } catch { /* 已存在或不可链接，跳过 */ }
   }
 
   // 关键：本插件自身也要链进沙盒 node_modules（真实 profile 里没有它）
   try {
-    symlinkSync(PKG_DIR, join(nm, NAME), 'dir')
+    symlinkSync(PKG_DIR, join(nm, NAME), process.platform === 'win32' ? 'junction' : 'dir')
   } catch { /* ignore */ }
 
   writeFileSync(join(profileDir, 'package.json'), JSON.stringify({
@@ -100,7 +100,7 @@ function buildIsolatedHome() {
 }
 
 function dshBin() {
-  const c = '/home/user/.local/bin/dsh'
+  const c = process.env.DSH_BIN || join(homedir(), '.local', 'bin', 'dsh')
   return existsSync(c) ? c : 'dsh'
 }
 
@@ -121,6 +121,9 @@ async function obtainCookie() {
   const deadline = Date.now() + 30_000
   let authUrl = null
   while (Date.now() < deadline) {
+    // DSH 0.3 prints its entry URL; authenticatedUrl was removed from Connection.
+    const printed = [...serverOut.matchAll(/http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/g)].at(-1)
+    if (printed) { authUrl = printed[0]; break }
     if (existsSync(authOut)) {
       const raw = readFileSync(authOut, 'utf8').trim()
       if (raw.startsWith('ERROR')) throw new Error(`harness 失败: ${raw}`)
@@ -186,7 +189,9 @@ console.log(`逐包符号链接: ${linked} 个\n`)
 // 注意：`web` 子命令不接受父级 --profile 标志，父级参数必须写在子命令之前
 // `dsh web` 会报 "web takes none of parent --profile..."，故先把 profile 目录名保持为 web，
 // 或使用 `dsh web` 并让 DSH_HOME 指向沙盒（沙盒内 profile 名就叫 web）
-const child = spawn(dshBin(), ['web', '--no-open', '--port', String(PORT)], {
+const bin = dshBin()
+const child = spawn(bin.endsWith('.js') ? process.execPath : bin, [...(bin.endsWith('.js') ? [bin] : []), 'web', '--no-open', '--port', String(PORT)], {
+  windowsHide: true,
   cwd: home,
   env: {
     ...process.env,
@@ -237,7 +242,7 @@ try {
   // ── 认证（与浏览器同路）──────────────────────────────────────────────────
   COOKIE = await obtainCookie()
   check('★ 用 launch token 换取浏览器会话 cookie', COOKIE !== null && COOKIE.length > 0,
-    `authOut=${authOut} exists=${existsSync(authOut)} cookie=${String(COOKIE).slice(0, 40)}`)
+    `authOut=${authOut} exists=${existsSync(authOut)} cookiePresent=${Boolean(COOKIE)}`)
 
   // ── 客户端半边：boot 清单 + bundle 投递 ─────────────────────────────────
   //
@@ -343,7 +348,8 @@ try {
   const { projectKey, parseGenerationLogFilename } = await import('../lib/paths.js')
   const sandboxSessions = join(home, 'sessions')
 
-  const realRoot = join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.dsh', 'sessions')
+  const realRoot = process.env.SA_SAMPLE_SESSIONS
+  if (!realRoot) throw new Error('SA_SAMPLE_SESSIONS must identify synthetic fixture sessions; real user data is never scanned')
   let picked = null
   for (const projectName of readdirSync(realRoot)) {
     const projectPath = join(realRoot, projectName)

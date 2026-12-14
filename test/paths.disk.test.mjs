@@ -15,7 +15,8 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { encodeSegment, parseGenerationLogFilename, pickGenerationLog, projectKey, sessionDir } from '../lib/paths.js'
 
-const ROOT = join(homedir(), '.dsh', 'sessions')
+const ROOT = process.env.DSH_TEST_SESSIONS_ROOT
+if (!ROOT) { console.log('Skipped: set DSH_TEST_SESSIONS_ROOT to synthetic sessions'); process.exit(0) }
 
 if (!existsSync(ROOT)) {
   console.log(`跳过：${ROOT} 不存在`)

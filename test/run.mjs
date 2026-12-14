@@ -22,6 +22,7 @@ const SUITES = [
   ['P5 加固（内容完整性/容量拦截/手动清理）', 'hardening.test.mjs'],
   ['install.mjs 生命周期（沙盒 profile）', 'install.test.mjs'],
   ['组装树（隔离 DSH_HOME，真实加载器）', 'composition.test.mjs'],
+  ['DSH 0.3 智能体所有权保护', 'windows-owner.test.mjs'],
 ]
 
 let failedSuites = 0
