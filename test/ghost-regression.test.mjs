@@ -63,6 +63,7 @@ const CWD = '/home/user/workspace/demo'
 
 test("[1] 删除后磁盘上不再存在该会话（幽灵防治核心）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-ghost-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
 
   const sessionsRoot = join(sandbox, 'sessions')
@@ -119,11 +120,11 @@ test("[1] 删除后磁盘上不再存在该会话（幽灵防治核心）", asyn
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[2] ★ 回收站必须在 sessions 根之外（否则宿主扫描到 = 启动失败）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-ghost-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
 
   const sessionsRoot = join(sandbox, 'sessions')
@@ -154,11 +155,11 @@ test("[2] ★ 回收站必须在 sessions 根之外（否则宿主扫描到 = �
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[3] 幂等：重复删除不产生第二份副本", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-ghost-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
 
   const sessionsRoot = join(sandbox, 'sessions')
@@ -188,11 +189,11 @@ test("[3] 幂等：重复删除不产生第二份副本", async (t) => {
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[4] 归档集合与外层来源的一致性", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-ghost-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   await t.test('archiveRoot 尊重环境变量覆盖（测试隔离的基础）', async () => {
     assert.equal(archiveRoot(), join(sandbox, 'archive'))
@@ -201,5 +202,4 @@ test("[4] 归档集合与外层来源的一致性", async (t) => {
     assert.equal(trashRoot(), join(sandbox, 'archive', 'trash'))
   })
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })

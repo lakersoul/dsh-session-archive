@@ -54,6 +54,7 @@ const SID = 'session-40e1e744-f81a-4209-b840-e443b982d289'
 
 test("[1] statForVerify / listFileNames / dirSizeBytes", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   await t.test('存在且是目录', async () => {
     const dir = await makeSessionDir(root, SID)
     const info = await statForVerify(dir)
@@ -79,11 +80,11 @@ test("[1] statForVerify / listFileNames / dirSizeBytes", async (t) => {
   await t.test('体积统计：目录不存在返回 0', async () => {
     assert.equal(await dirSizeBytes(join(root, 'nope')), 0)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[2] 搬入回收站：成功路径", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const srcDir = await makeSessionDir(root, SID)
@@ -117,11 +118,11 @@ test("[2] 搬入回收站：成功路径", async (t) => {
     const names = (await listFileNames(result.entryDir)).sort()
     assert.deepEqual(names, [...beforeNames, META_FILENAME].sort())
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[3] ★ 失败路径：必须反向回滚，不留\"两边都不在\"", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const srcDir = await makeSessionDir(root, SID, { extraFiles: { 'zzz-last.txt': 'z' } })
@@ -152,11 +153,11 @@ test("[3] ★ 失败路径：必须反向回滚，不留\"两边都不在\"", as
     const names = (await listFileNames(srcDir)).sort()
     assert.deepEqual(names, ['session.lock', 'session.v3.jsonl.zstd', 'zzz-last.txt'])
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[4] rmdir 收不掉时的行为（有预期外残留）", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const srcDir = await makeSessionDir(root, SID)
@@ -176,11 +177,11 @@ test("[4] rmdir 收不掉时的行为（有预期外残留）", async (t) => {
     assert.equal(existsSync(join(result.entryDir, 'subdir', 'f.txt')), true)
     assert.equal(existsSync(srcDir), false)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[5] listEntries：坏条目跳过但如实报告", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
 
@@ -210,11 +211,11 @@ test("[5] listEntries：坏条目跳过但如实报告", async (t) => {
   await t.test('非目录文件被忽略', async () => {
     assert.equal(entries.length + broken.length, 2)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[6] 恢复：成功路径与目标占用", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const srcDir = await makeSessionDir(root, SID)
@@ -236,11 +237,11 @@ test("[6] 恢复：成功路径与目标占用", async (t) => {
     const names = await listFileNames(srcDir)
     assert.equal(names.includes(META_FILENAME), false)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[7] 彻底清除（不可逆）", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const srcDir = await makeSessionDir(root, SID)
@@ -257,11 +258,11 @@ test("[7] 彻底清除（不可逆）", async (t) => {
     const r = await purgeEntry(join(trashRoot, 'nope'))
     assert.equal(r.ok, true)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[8] readEntryMeta：缺/坏元数据都明确失败", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   await t.test('缺元数据 → 明确失败（提示无法安全恢复）', async () => {
     const dir = join(root, 'no-meta')
     await mkdir(dir, { recursive: true })
@@ -283,11 +284,11 @@ test("[8] readEntryMeta：缺/坏元数据都明确失败", async (t) => {
     assert.equal(r.ok, false)
     assert.ok(r.detail.includes('无效'))
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[9] ★ 恢复失败时的反向回滚（把已搬回的再搬回条目目录）", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   await ensureTrashRoot(trashRoot)
   const SID2 = 'session-99999999-8888-7777-6666-555555555555'
@@ -322,11 +323,11 @@ test("[9] ★ 恢复失败时的反向回滚（把已搬回的再搬回条目目
     assert.equal(good.ok, true, good.detail ?? '')
     assert.equal(existsSync(join(srcDir, 'session.v3.jsonl.zstd')), true)
   })
-  await rm(root, { recursive: true, force: true })
 })
 
 test("[10] ★ 搬入失败时的整批回滚（零残留）", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sa-io-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
   const trashRoot = join(root, 'trash')
   // 让 trashRoot 被一个普通文件占据 → mkdir 抛 ENOTDIR，从一开始就失败
   await writeFile(trashRoot, 'not a dir', 'utf8')
@@ -350,5 +351,4 @@ test("[10] ★ 搬入失败时的整批回滚（零残留）", async (t) => {
   await t.test('报告已回滚（此项无需回滚，rolledBack 为 true）', async () => {
     assert.equal(result.rolledBack, true)
   })
-  await rm(root, { recursive: true, force: true })
 })

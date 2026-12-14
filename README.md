@@ -132,7 +132,7 @@ patches/dsh-session-archive/
 
 | 环节 | 验证方式 |
 |---|---|
-| 路径编码与宿主一致 | 对照 `~/.dsh/sessions` 下**真实目录名**交叉验证（`paths.disk.test.mjs`） |
+| 路径编码与宿主一致 | 字面目录夹具自检（`paths.disk.test.mjs`）+ e2e 对照真实宿主落盘目录 |
 | 删除流水线的磁盘效果、失败回滚 | 真实临时目录（`trash-io.test.mjs`、`ghost-regression.test.mjs`） |
 | 删除后该 id 在 sessions 树中彻底消失 | 递归扫描真实目录（`ghost-regression.test.mjs`） |
 | 内容完整性（删除→恢复逐字节一致） | 真实文件读写（`hardening.test.mjs`） |
@@ -147,7 +147,7 @@ patches/dsh-session-archive/
 
 | 验证项 | 结果 |
 |---|---|
-| 插件在真实运行时挂载、7 条路由注册成功 | ✅ |
+| 插件在真实运行时挂载、8 条路由注册成功 | ✅ |
 | `workspaceRegistry.state.archivedSessionIds` 真实可读 | ✅ |
 | 全部依赖服务可用（connection / registry / persistence / sessions / projectionCache / agents） | ✅ |
 | launch token → cookie 认证链路 | ✅ |
@@ -164,7 +164,7 @@ patches/dsh-session-archive/
 
 - 会话工件必须是**规范布局** `session.v<N>.jsonl[.zstd]`。旧扁平布局 `session.jsonl.zstd`
   会被宿主自己的后端拒绝（`legacyLayout`），本插件同样不处理。
-- **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在，删除前会先确认所有权：`agents` 不可读或读取失败时 fail-closed 返回 `session-ownership-unknown`（503）；`agents` 仍持有会话（含空闲态）时返回 `session-agent-owned`（409）。两者都在任何磁盘操作前拒绝；结束任务并重启 DSH 后可按冷会话处理。
+- **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在，删除前会先确认所有权：`agents` 不可读或读取失败时 fail-closed 返回 `session-ownership-unknown`（503）；`agents` 仍持有会话（含空闲态）时返回 `session-agent-owned`（409）。两者都在任何磁盘操作前拒绝；结束任务并重启 DSH 后可按冷会话处理。旧版本路径下仅真正运行中返回 `session-running`（409），但读取 `agents` 状态失败同样 fail-closed。列表会为这类归档会话下发 `agentOwned`，设置页据此预先禁用删除按钮。
 - 归档会话的**标题**通过日志回填取得：实时会话走 `sessionTitle`（零开销），
   冷会话走 `sessionQuery.observeSession()`（宿主按 revision 缓存）。
   为控制开销，**每次列表最多回填 24 个**冷会话，其余等下次调用补齐；
@@ -174,7 +174,7 @@ patches/dsh-session-archive/
 
 `lib/paths.js` 复刻自 `@deepseek-ai/dsh-session-persistence-jsonl` 的**内部**函数（未导出）：
 `encodeSegment` / `projectKey` / `projectDir` / `sessionDir` / `logPath`。
-`paths.disk.test.mjs` 会拿 `~/.dsh/sessions` 下的**真实目录名**做交叉验证——宿主若改了编码，测试立刻红。
+`paths.disk.test.mjs` 使用按字面值构造的临时目录夹具做自检；`npm run e2e` 会在隔离 `DSH_HOME` 中创建真实会话并验证宿主实际落盘目录与插件推导一致。
 
 其余计划依赖的宿主接口（**均为内部字段，非公开 API**，是本项目的主要风险来源）：
 
@@ -232,7 +232,8 @@ node install.mjs --remove      # 卸载
 | `workspace.{record.sessionIds,record.path,attachSession,detachSession}` | 删除/恢复时的归属记账 |
 | `registry.unarchiveSession()` | 取消归档（**优先**用它，会发 `workspace/session-unarchiving`） |
 | `sessionPersistence.{list,root,stat}` | 会话枚举与目录推导 |
-| `sessions.{get,detachEntered}` / `agents.get(id).status` | 运行态判定与摘除 |
+| `sessionData`（只探测服务是否存在） | 识别 DSH 0.3 所有权模型：存在时删除前要求 `agents` 可读，Agent 持有时拒绝 |
+| `sessions.{get,detachEntered}` / `agents.get(id)` | 运行态判定、所有权判定与摘除 |
 | `sessionTitle.get(session)` / `sessionQuery.observeSession(id)` | 标题解析（实时 / 冷会话） |
 | 事件 `session/disposed` → `api-session/removed` | 通知浏览器移除行 |
 | `sessions.{prepare,enter,announce,liveEntryFor,detachEntered}` | live 会话的摘除（删除打开过的会话） |

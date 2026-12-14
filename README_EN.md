@@ -131,7 +131,7 @@ patches/dsh-session-archive/
 
 | Area | How |
 |---|---|
-| Path encoding matches the host | Cross-checked against **real directory names** under `~/.dsh/sessions` (`paths.disk.test.mjs`) |
+| Path encoding matches the host | Literal-directory fixture test (`paths.disk.test.mjs`) plus an e2e check of the host-created session directory |
 | Disk effects of the delete pipeline, failure rollback | Real temporary directories (`trash-io.test.mjs`, `ghost-regression.test.mjs`) |
 | The id is entirely gone from the sessions tree after deletion | Recursive scan of real directories (`ghost-regression.test.mjs`) |
 | Content integrity (delete → restore byte-identical) | Real file I/O (`hardening.test.mjs`) |
@@ -143,7 +143,7 @@ patches/dsh-session-archive/
 
 | Check | Result |
 |---|---|
-| Plugin mounts in a real runtime, all 7 routes register | ✅ |
+| Plugin mounts in a real runtime, all 8 routes register | ✅ |
 | `workspaceRegistry.state.archivedSessionIds` readable at runtime | ✅ |
 | All dependent services available (connection / registry / persistence / sessions / projectionCache / agents) | ✅ |
 | launch token → cookie authentication chain | ✅ |
@@ -163,6 +163,8 @@ patches/dsh-session-archive/
 - **DSH 0.3 agent-owned sessions**: when `sessionData` is present, ownership is checked first. If `agents` is unreadable or throws,
   deletion fails closed with `session-ownership-unknown` (503); if `agents` still holds the session (including idle handles), it
   returns `session-agent-owned` (409) before any filesystem operation. Release the owner or restart DSH, then delete as a cold session.
+  In the legacy path only a running session returns `session-running` (409), but an `agents.get()` failure is also fail-closed.
+  The list response marks such archived sessions with `agentOwned`, and the settings page pre-disables their delete button.
 - Archived session **titles** come from log backfill: live sessions use `sessionTitle` (zero cost), cold sessions use
   `sessionQuery.observeSession()` (the host caches by revision). To bound the cost, **at most 24 cold sessions are
   backfilled per list call**; the rest fill in on later calls, and the UI falls back to the sessionId when a title is unavailable.
@@ -170,8 +172,8 @@ patches/dsh-session-archive/
 ## Host interfaces depended on (for upgrade triage)
 
 `lib/paths.js` replicates **internal** (non-exported) functions from `@deepseek-ai/dsh-session-persistence-jsonl`:
-`encodeSegment` / `projectKey` / `projectDir` / `sessionDir` / `logPath`. `paths.disk.test.mjs` cross-checks them against
-the **real directory names** under `~/.dsh/sessions`, so any host encoding change turns the tests red immediately.
+`encodeSegment` / `projectKey` / `projectDir` / `sessionDir` / `logPath`. `paths.disk.test.mjs` self-checks them against
+a literal temporary fixture; `npm run e2e` creates a real session in an isolated `DSH_HOME` and verifies the host-created directory.
 
 The remaining interfaces are **internal fields, not public API** — the main risk surface of this project:
 
@@ -229,7 +231,8 @@ Host interfaces depended on (each was checked to exist with an unchanged shape):
 | `workspace.{record.sessionIds,record.path,attachSession,detachSession}` | Accounting for delete/restore |
 | `registry.unarchiveSession()` | Unarchive (**preferred**, it emits `workspace/session-unarchiving`) |
 | `sessionPersistence.{list,root,stat}` | Session enumeration and path derivation |
-| `sessions.{get,detachEntered}` / `agents.get(id).status` | Running-state detection and detaching |
+| `sessionData` (existence probe only) | Detect the DSH 0.3 ownership model: when present, deletion requires readable `agents` and refuses agent-owned sessions |
+| `sessions.{get,detachEntered}` / `agents.get(id)` | Running-state / ownership detection and detaching |
 | `sessionTitle.get(session)` / `sessionQuery.observeSession(id)` | Title resolution (live / cold) |
 | events `session/disposed` → `api-session/removed` | Tell the browser to drop a row |
 | `sessions.{prepare,enter,announce,liveEntryFor,detachEntered}` | Detaching live sessions (deleting a session you opened) |

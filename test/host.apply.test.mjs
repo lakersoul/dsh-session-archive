@@ -83,7 +83,7 @@ test('返回 200 且带 items/summary/sources', async () => {
   const body = await response.json()
   assert.equal(body.ok, true)
   assert.equal(body.items.length, 3)
-  assert.deepEqual(body.summary, { total: 3, ok: 2, missing: 1, live: 1, running: 0 })
+  assert.deepEqual(body.summary, { total: 3, ok: 2, missing: 1, live: 1, running: 0, agentOwned: 0 })
   assert.equal(body.sources.archived, 'workspaceRegistry.state')
   assert.equal(body.sources.live, 1)
   assert.equal(body.sources.persisted, 1)
@@ -288,9 +288,10 @@ test('响应声明 no-store', async () => {
   assert.ok(response.headers.get('cache-control').includes('no-store'))
 })
 
-test('live 但非 running 的会话**不**被拒绝为 session-running', async () => {
+test('live 但非 running 的会话**不**被拒绝为 session-running', async (t) => {
   const sessionId = 'session-live-idle-0001'
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-live-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const cwd = '/home/user/workspace/demo'
@@ -312,7 +313,6 @@ test('live 但非 running 的会话**不**被拒绝为 session-running', async (
   assert.notEqual(body.error, 'session-running', `不应返回 session-running，实际 ${JSON.stringify(body)}`)
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test('persistence.list() 抛错 → 保守认为存在 → 正常恢复（不误判为陈旧）', async () => {
@@ -441,6 +441,7 @@ test("[4d] 数据源适配器（含 fail-loud 形状校验）", async (t) => {
 
 test("[4e] ★ 删除/恢复必须对工作区记账对称（回归：恢复后会话消失）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-attach-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const cwd = '/home/user/workspace/demo'
@@ -488,11 +489,11 @@ test("[4e] ★ 删除/恢复必须对工作区记账对称（回归：恢复后�
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[4f] ★ 孤立会话检测与修复（回归：恢复后会话在整个界面消失）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-orphan-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const cwd = '/home/user/workspace/demo'
@@ -556,11 +557,11 @@ test("[4f] ★ 孤立会话检测与修复（回归：恢复后会话在整个�
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[4h] ★ 回收站条目也要有名称（回归：回收站里没有名称）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-trash-title-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const cwd = '/home/user/workspace/demo'
@@ -616,11 +617,11 @@ test("[4h] ★ 回收站条目也要有名称（回归：回收站里没有名�
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[4g] ★ 冷会话标题回填（回归：循环「归档→删除→恢复」后标题丢失）", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-title-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const cwd = '/home/user/workspace/demo'
@@ -692,7 +693,6 @@ test("[4g] ★ 冷会话标题回填（回归：循环「归档→删除→恢�
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[5] 生命周期：必须持有并撤销 disposer", async (t) => {
@@ -734,6 +734,7 @@ test("[7] 不变量：宿主半边不触碰原生服务替换", async (t) => {
 test("[8] P3 端到端：真实临时目录 + 隔离回收站根", async (t) => {
   // 把回收站根指到临时目录，绝不碰使用者真实的 ~/.dsh/session-archive
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-e2e-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
 
   const sessionsRoot = join(sandbox, 'sessions')
@@ -796,7 +797,6 @@ test("[8] P3 端到端：真实临时目录 + 隔离回收站根", async (t) => 
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 after(() => removeTempDir(DEFAULT_ARCHIVE_ROOT))

@@ -60,6 +60,7 @@ function dumpConfig(home) {
 
 test("[1] 组装树：插件行被真实加载器挂上", async (t) => {
   const { home, profileDir } = makeIsolatedHome()
+  t.after(() => removeTempDir(home))
   const r = dumpConfig(home)
   const out = (r.stdout ?? '') + (r.stderr ?? '')
 
@@ -87,12 +88,12 @@ test("[1] 组装树：插件行被真实加载器挂上", async (t) => {
     assert.equal(/patch: entry .* not found/.test(out), false, `有告警：\n${out.slice(0, 600)}`)
   })
 
-  removeTempDir(home)
 })
 
 test("[2] ★ 若 patch 层禁用了原生行，dump-config 能反映出该事实", async (t) => {
   // 这条用来证明上面的"未禁用"断言不是空转：真的塞一条 disable，断言应能看见
   const { home } = makeIsolatedHome({ extraPatch: '- id: workspace\n  disabled: true\n' })
+  t.after(() => removeTempDir(home))
   const r = dumpConfig(home)
   const out = (r.stdout ?? '') + (r.stderr ?? '')
   await t.test('dump-config 仍可执行（仅诊断用）', () => {
@@ -106,7 +107,6 @@ test("[2] ★ 若 patch 层禁用了原生行，dump-config 能反映出该事�
     const hasDisabled = /^- id: workspace$\n\s*disabled: true/m.test(r.stdout)
     assert.ok(hasRow === false || hasDisabled === true, '若存在该行则应显示为 disabled')
   })
-  removeTempDir(home)
 })
 
 // ── 清单契约（DSH 实际读取的字段）────────────────────────────────────────

@@ -38,6 +38,7 @@ async function makeRealSession(sessionsRoot, sessionId, payload) {
 
 test("[1] ★ 内容完整性：删除 → 恢复后字节必须一致", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-hard-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const SID = 'session-40e1e744-f81a-4209-b840-e443b982d289'
@@ -75,11 +76,11 @@ test("[1] ★ 内容完整性：删除 → 恢复后字节必须一致", async (
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[2] 恢复时目标被占用 → 明确拒绝，绝不覆盖", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-hard-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const SID = 'session-11111111-2222-3333-4444-555555555555'
@@ -115,11 +116,11 @@ test("[2] 恢复时目标被占用 → 明确拒绝，绝不覆盖", async (t) =
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[3] ★ purgeExpired：只执行已确认的清理，绝不自行淘汰", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-hard-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const sessionsRoot = join(sandbox, 'sessions')
   const ids = ['session-aaaa1111-0000-0000-0000-000000000001',
@@ -180,11 +181,11 @@ test("[3] ★ purgeExpired：只执行已确认的清理，绝不自行淘汰", 
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[4] 容量超限 → 明确报错，绝不静默丢弃", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-hard-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   process.env.DSH_SESSION_ARCHIVE_LIMITS = JSON.stringify({ maxEntries: 1 })
   const sessionsRoot = join(sandbox, 'sessions')
@@ -231,11 +232,11 @@ test("[4] 容量超限 → 明确报错，绝不静默丢弃", async (t) => {
   })
   delete process.env.DSH_SESSION_ARCHIVE_LIMITS
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })
 
 test("[5] 坏条目：不参与恢复，但也不被悄悄删掉", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'sa-hard-'))
+  t.after(() => rm(sandbox, { recursive: true, force: true }))
   process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
   const trashDir = join(sandbox, 'archive', 'trash')
   await mkdir(join(trashDir, '1000-broken-entry'), { recursive: true })
@@ -259,5 +260,4 @@ test("[5] 坏条目：不参与恢复，但也不被悄悄删掉", async (t) => 
   })
 
   delete process.env.DSH_SESSION_ARCHIVE_ROOT
-  await rm(sandbox, { recursive: true, force: true })
 })

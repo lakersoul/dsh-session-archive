@@ -52,6 +52,7 @@ function readManifest(sandbox) {
 
 test("[1] dry-run 不落盘", async (t) => {
   const sandbox = makeSandbox()
+  t.after(() => removeTempDir(sandbox))
   const before = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r = runInstaller(sandbox, ['--dry-run'])
   await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
@@ -68,11 +69,11 @@ test("[1] dry-run 不落盘", async (t) => {
   await t.test('输出里声明了不变量', () => {
     assert.ok(r.stdout.includes('未禁用任何原生核心行'))
   })
-  removeTempDir(sandbox)
 })
 
 test("[2] 正规 bundle 通道：安装", async (t) => {
   const sandbox = makeSandbox({ patchBody: '- id: hmr\n  disabled: false\n' })
+  t.after(() => removeTempDir(sandbox))
   const r = runInstaller(sandbox)
   await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
 
@@ -100,11 +101,11 @@ test("[2] 正规 bundle 通道：安装", async (t) => {
       assert.equal(re.test(patch), false, `不得禁用 ${row}`)
     }
   })
-  removeTempDir(sandbox)
 })
 
 test("[3] 幂等：重复安装不产生重复条目", async (t) => {
   const sandbox = makeSandbox()
+  t.after(() => removeTempDir(sandbox))
   runInstaller(sandbox)
   const first = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r2 = runInstaller(sandbox)
@@ -117,22 +118,28 @@ test("[3] 幂等：重复安装不产生重复条目", async (t) => {
     const bundles = readManifest(sandbox).dsh.profile.bundles
     assert.equal(bundles.filter((b) => b === NAME).length, 1)
   })
-  removeTempDir(sandbox)
 })
 
-test("[3b] ★ 相对符号链接：解析正确即视为已就绪（防误报\"指向他处\"）", async (t) => {
+test(`[3b] ★ ${process.platform === 'win32' ? 'Windows junction' : '相对符号链接'}：解析正确即视为已就绪（防误报"指向他处"）`, async (t) => {
   const sandbox = makeSandbox()
+  t.after(() => removeTempDir(sandbox))
   runInstaller(sandbox)
-  // 把绝对链接改写成**相对**链接 —— 这正是 pnpm 规范化 link: 依赖后的形态。
-  // 字面量变了，但解析结果不变，因此不应被视为需要改动。
+  // POSIX: 把绝对链接改写成相对链接（pnpm 规范化 link: 后的形态），解析结果不变则不应改写。
+  // Windows: junction 目标必须是绝对路径，因此只验证解析后指向本包目录。
   const link = join(sandbox, 'node_modules', NAME)
   rmSync(link, { force: true })
   const rel = relative(dirname(link), PKG_DIR)
-  symlinkSync(process.platform === 'win32' ? PKG_DIR : rel, link, process.platform === 'win32' ? 'junction' : 'dir')
+  const isWindows = process.platform === 'win32'
+  symlinkSync(isWindows ? PKG_DIR : rel, link, isWindows ? 'junction' : 'dir')
 
-  const literal = readlinkSync(link)
-  await t.test('链接字面量确实是相对的', () => assert.ok(!literal.startsWith('/'), literal))
-  await t.test('但解析后指向本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
+  let literal = null
+  if (isWindows) {
+    await t.test('junction 解析后指向本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
+  } else {
+    literal = readlinkSync(link)
+    await t.test('链接字面量确实是相对的', () => assert.ok(!literal.startsWith('/'), literal))
+    await t.test('链接解析后指向本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
+  }
 
   const r = runInstaller(sandbox)
   await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
@@ -140,13 +147,17 @@ test("[3b] ★ 相对符号链接：解析正确即视为已就绪（防误报\"
     assert.ok(!r.stdout.includes('指向他处'), `不该报"指向他处"：\n${r.stdout}`)
     assert.ok(r.stdout.includes('已是目标状态'), r.stdout)
   })
-  await t.test('链接未被改写（仍是相对的）', () => assert.equal(readlinkSync(link), literal))
+  if (isWindows) {
+    await t.test('junction 未被改写，仍解析到本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
+  } else {
+    await t.test('链接未被改写（仍是相对的）', () => assert.equal(readlinkSync(link), literal))
+  }
 
-  removeTempDir(sandbox)
 })
 
 test("[4] 卸载：两条通道都清", async (t) => {
   const sandbox = makeSandbox()
+  t.after(() => removeTempDir(sandbox))
   runInstaller(sandbox)
   const r = runInstaller(sandbox, ['--remove'])
 
@@ -162,11 +173,11 @@ test("[4] 卸载：两条通道都清", async (t) => {
   await t.test('其它 bundle 未受影响', () => {
     assert.ok(manifest.dsh.profile.bundles.includes('@deepseek-ai/dsh-base'))
   })
-  removeTempDir(sandbox)
 })
 
 test("[5] ★ 不变量拦截：patch 层若禁用原生行，安装必须被拒绝", async (t) => {
   const sandbox = makeSandbox({ patchBody: '- id: workspace\n  disabled: true\n' })
+  t.after(() => removeTempDir(sandbox))
   const before = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r = runInstaller(sandbox)
 
@@ -181,23 +192,23 @@ test("[5] ★ 不变量拦截：patch 层若禁用原生行，安装必须被拒
   await t.test('未建立符号链接', () => {
     assert.equal(existsSync(join(sandbox, 'node_modules', NAME)), false)
   })
-  removeTempDir(sandbox)
 })
 
 test("[6] 三种原生行逐一拦截", async (t) => {
   for (const row of ['workspace', 'session-projection-cache', 'ui-workspace']) {
     const sandbox = makeSandbox({ patchBody: `- id: ${row}\n  disabled: true\n` })
+    t.after(() => removeTempDir(sandbox))
     const r = runInstaller(sandbox)
     await t.test(`禁用 ${row} → 被拒绝`, () => {
       assert.equal(r.status, 1, `应拒绝 ${row}`)
       assert.ok(r.stderr.includes(row))
     })
-    removeTempDir(sandbox)
   }
 })
 
 test("[7] 手动通道：写入手动段并摘除 bundle 条目", async (t) => {
   const sandbox = makeSandbox({ patchBody: '# profile patch\n- id: hmr\n  disabled: false\n' })
+  t.after(() => removeTempDir(sandbox))
   const r = runInstaller(sandbox, ['--manual'])
 
   await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
@@ -227,24 +238,23 @@ test("[7] 手动通道：写入手动段并摘除 bundle 条目", async (t) => {
   await t.test('切回后 bundles 里有本包', () => {
     assert.ok(readManifest(sandbox).dsh.profile.bundles.includes(NAME))
   })
-  removeTempDir(sandbox)
 })
 
 test("[8] 边界：manifest 缺失 / 非法 JSON", async (t) => {
   const empty = makeTempDir('sa-install-')
+  t.after(() => removeTempDir(empty))
   const r = runInstaller(empty)
   await t.test('缺 manifest → 明确报错并退出 1', () => {
     assert.equal(r.status, 1)
     assert.ok(r.stderr.includes('找不到 profile manifest'))
   })
-  removeTempDir(empty)
 
   const bad = makeTempDir('sa-install-')
+  t.after(() => removeTempDir(bad))
   writeFileSync(join(bad, 'package.json'), '{not json', 'utf8')
   const r2 = runInstaller(bad)
   await t.test('非法 JSON → 明确报错并退出 1', () => {
     assert.equal(r2.status, 1)
     assert.ok(r2.stderr.includes('不是合法 JSON'))
   })
-  removeTempDir(bad)
 })
