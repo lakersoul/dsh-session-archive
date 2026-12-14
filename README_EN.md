@@ -3,7 +3,7 @@
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
 > Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.3.0-rc.1`;
-> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 43-check real-runtime e2e pass.
+> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 49-check real-runtime e2e pass.
 
 **English** · [中文](./README.md)
 
@@ -160,8 +160,9 @@ patches/dsh-session-archive/
 
 - Session artifacts must use the **canonical layout** `session.v<N>.jsonl[.zstd]`. The legacy flat layout `session.jsonl.zstd`
   is rejected by the host's own backend (`legacyLayout`), and this plugin does not handle it either.
-- **DSH 0.3 agent-owned sessions**: when `sessionData` is present and a session is still held by `agents` (including idle handles),
-  deletion is refused before any filesystem operation; finish the task and restart DSH to delete it as a cold session.
+- **DSH 0.3 agent-owned sessions**: when `sessionData` is present, ownership is checked first. If `agents` is unreadable or throws,
+  deletion fails closed with `session-ownership-unknown` (503); if `agents` still holds the session (including idle handles), it
+  returns `session-agent-owned` (409) before any filesystem operation. Release the owner or restart DSH, then delete as a cold session.
 - Archived session **titles** come from log backfill: live sessions use `sessionTitle` (zero cost), cold sessions use
   `sessionQuery.observeSession()` (the host caches by revision). To bound the cost, **at most 24 cold sessions are
   backfilled per list call**; the rest fill in on later calls, and the UI falls back to the sessionId when a title is unavailable.
@@ -198,7 +199,7 @@ All live behind the official `/api` fence (`isTrustedApiRequest` + cookie auth) 
 |---|---|
 | `sessionArchive.list` | List archived sessions (including stale marks as `state:'missing'`) |
 | `sessionArchive.unarchive` | Unarchive (stale marks are only cleared with `allowStale:true`) |
-| `sessionArchive.delete` | Delete into the trash (refused while the session is running) |
+| `sessionArchive.delete` | Delete into the trash (running / agent-owned: 409; ownership unknown: 503) |
 | `sessionArchive.trash` | List the trash (including a `broken` entry report) |
 | `sessionArchive.restore` | Restore from the trash to the original location |
 | `sessionArchive.purge` | Permanently remove one entry (irreversible) |
@@ -255,20 +256,20 @@ versions are recorded in the table above instead.
 npm test                 # 12 self-contained unit/regression suites (DSH installation not needed)
 npm run test:host        # 1 host assembly suite (needs an installed DSH, isolated DSH_HOME)
 npm run test:all         # unit + host (does not include e2e)
-npm run coverage         # unit-tier coverage (exact V8 coverage)
-npm run e2e              # real DSH runtime end-to-end (43 checks, isolated instance, ~1–2 min)
+npm run coverage         # unit-tier coverage (Node's built-in V8 coverage)
+npm run e2e              # real DSH runtime end-to-end (49 checks, isolated instance, ~1–2 min)
 ```
 
 The default `npm test` runs only suites that do not need a local DSH installation and requires no session-fixture environment variables. `npm run test:host` needs an installed DSH: it assembles the plugin with the real loader in a temporary `DSH_HOME`; when `DSH_BIN` is unset, it resolves from PATH or the default path.
 `npm run e2e` additionally starts a real web instance, so it is separate from the two tiers above. It creates its own session inside the isolated `DSH_HOME` through the test harness and does not read external session samples; it still needs DSH and the `node_modules` of a usable profile, and it does not modify the real profile or a running instance.
 
-Some unit suites have been migrated to Node's built-in test runner (`node:test`); `test/run.mjs` is still the single entry point, so migration can continue file by file.
+All 13 default suites now use Node's built-in test runner (`node:test`) and are invoked directly with `node --test`; `test/support/` holds shared temp-dir, DSH CLI, and mock-context helpers.
 
 Test environment variables:
 
 | Variable | Used by | Description |
 |---|---|---|
-| `DSH_BIN` | `composition.test.mjs` / e2e | Optional DSH CLI entrypoint. On Windows, point it at the `lib/bin.js` from the DSH package; otherwise it is resolved from PATH, and the composition test resolves `dsh` via the shell on Windows. |
+| `DSH_BIN` | `composition.test.mjs` / e2e | Optional DSH CLI entrypoint. On Windows, point it at the `lib/bin.js` from the DSH package; otherwise it is resolved from PATH (non-`.js` commands go through the shell on Windows). |
 | `SA_REAL_PROFILE` | e2e | Optional real web profile whose `node_modules` is linked; defaults to `~/.dsh/profiles/web`. |
 | `SA_E2E_PORT` | e2e | Optional port for the isolated instance; defaults to `4092`. |
 

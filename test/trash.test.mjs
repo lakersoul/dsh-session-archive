@@ -40,7 +40,6 @@ const goodDir = (over = {}) => ({
   ...over,
 })
 
-console.log('\n[1] 条目目录名与解析')
 test('生成 <epoch>-<id>', () => {
   assert.equal(entryDirName(1757890123456, SID), `1757890123456-${SID}`)
 })
@@ -66,7 +65,6 @@ test('解析拒绝畸形名字', () => {
   }
 })
 
-console.log('\n[2] ★ 删除前的身份校验（防误删核心）')
 test('正常目录通过，并选出代际日志', () => {
   const r = verifyDeletableSessionDir(goodDir())
   assert.equal(r.ok, true)
@@ -125,7 +123,6 @@ test('真实的 encodeSegment 不动点：普通 id 目录名原样匹配', () =
   assert.equal(r.ok, true)
 })
 
-console.log('\n[3] 元数据：构造与校验')
 test('buildMeta 产出完整结构', () => {
   const meta = buildMeta({
     sessionId: SID,
@@ -179,7 +176,6 @@ test('sidecar 文件名以点开头（避免被误当会话工件）', () => {
   assert.ok(META_FILENAME.startsWith('.'))
 })
 
-console.log('\n[4] 容量策略：绝不自动淘汰')
 test('正常可放入', () => {
   assert.equal(checkCapacity({ entries: [], incomingBytes: 1000 }).ok, true)
 })
@@ -219,7 +215,6 @@ test('不修改入参数组', () => {
   assert.equal(entries.length, 1)
 })
 
-console.log('\n[5] 恢复前检查：绝不覆盖')
 test('目标空闲 → 可恢复', () => {
   assert.equal(checkRestorable({ meta: { original: { sessionDir: '/x' } }, targetExists: false }).ok, true)
 })
@@ -254,7 +249,6 @@ test('记录里没有 createdAt 时不做复用断言（放行）', () => {
   assert.equal(r.ok, true)
 })
 
-console.log('\n[6] 统计：只统计不删除')
 const now = 1_800_000_000_000
 const day = 24 * 60 * 60 * 1000
 test('正常统计条数与体积', () => {
@@ -297,7 +291,6 @@ test('空输入不炸', () => {
   assert.equal(s.totalBytes, 0)
 })
 
-console.log('\n[7] 清理候选：只生成建议')
 test('按删除序最旧在前', () => {
   const sorted = sortByDeleteOrder([
     { sessionId: 'c', deletedAt: 3 },

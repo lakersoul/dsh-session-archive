@@ -3,10 +3,11 @@
 - 使用原生路径 API（`basename`/`dirname`）修复跨平台目录身份与元数据路径推导。
 - 安装器支持 `DSH_HOME` 与 Windows directory junction。
 - 隔离测试适配 DSH 0.3 的认证入口与 `sessionData`，显式使用合成样本、不扫描真实会话。
-- 对仍由运行时智能体持有的会话在磁盘操作前明确拒绝删除。
-- 测试分层：`npm test` 运行 12 套自包含单元/回归测试，`npm run test:host` 运行 1 套宿主组装测试，`npm run e2e` 运行真实运行时端到端；部分套件迁移到 Node 内置 `node:test`。
-- 测试夹具自包含：`paths.disk` 自行构造临时磁盘夹具，e2e 通过 harness 在隔离 `DSH_HOME` 中创建并物化会话，不再依赖 `DSH_TEST_SESSIONS_ROOT` / `SA_SAMPLE_SESSIONS`。
-- 验证：12 + 1 套测试与 43 项隔离端到端检查通过。
+- 对仍由运行时智能体持有的会话在磁盘操作前明确拒绝删除；所有权区分 `session-running` / `session-agent-owned` / `session-ownership-unknown`，`sessionData` 存在而 `agents` 不可读时 fail-closed（503）。
+- 测试分层：`npm test` 运行 12 套自包含单元/回归测试，`npm run test:host` 运行 1 套宿主组装测试，`npm run e2e` 运行真实运行时端到端；13 套测试全部使用 Node 内置 `node:test`，并由 `node --test` 直接运行。
+- 测试夹具自包含：`paths.disk` 自行构造临时磁盘夹具，e2e 通过 harness 在隔离 `DSH_HOME` 中创建并物化会话，不再依赖 `DSH_TEST_SESSIONS_ROOT` / `SA_SAMPLE_SESSIONS`；公共临时目录、DSH CLI 与 mock context 工具集中在 `test/support/`。
+- e2e 增加真实 Agent 持有会话场景：idle Agent 持有期间删除返回 409，释放 Agent 后才允许删除。
+- 验证：12 + 1 套测试与 49 项隔离端到端检查通过。
 
 # 更新日志
 

@@ -21,7 +21,6 @@ import {
   candidateSessionDirs,
 } from '../lib/paths.js'
 
-console.log('\n[1] projectKey 对照典型项目路径编码')
 const SAMPLE_PROJECT_DIRS = [
   ['/home/user', '--home-user--'],
   ['/home/user/.local/bin', '--home-user-.local-bin--'],
@@ -33,7 +32,6 @@ for (const [cwd, expected] of SAMPLE_PROJECT_DIRS) {
   test(`${cwd} → ${expected}`, () => assert.equal(projectKey(cwd), expected))
 }
 
-console.log('\n[2] projectKey 边界')
 test('分隔符折叠：连续斜杠只产生一个 -', () => {
   assert.equal(projectKey('/a//b'), projectKey('/a/b'))
 })
@@ -55,7 +53,6 @@ test('长度截断到 251 + 前后缀', () => {
   assert.equal(key.length, 2 + 251 + 2)
 })
 
-console.log('\n[3] encodeSegment')
 test('普通会话 id 原样通过', () => {
   const id = 'session-40e1e744-f81a-4209-b840-e443b982d289'
   assert.equal(encodeSegment(id), id)
@@ -79,7 +76,6 @@ test('空串抛错', () => {
   assert.throws(() => encodeSegment(''), /empty path segment/)
 })
 
-console.log('\n[4] 目录与日志文件拼装')
 test('projectDir 正常', () => {
   assert.equal(projectDir('/root', '/home/user/workspace/demo'),
     join('/root', '--home-user-workspace-demo--'))
@@ -105,7 +101,6 @@ test('压缩后缀', () => {
   assert.equal(compressionSuffix('none'), '')
 })
 
-console.log('\n[5] 代际日志识别与选择（不硬编码版本号）')
 test('接受 v3 zstd', () => {
   assert.deepEqual(parseGenerationLogFilename('session.v3.jsonl.zstd'), { version: 3, compression: 'zstd' })
 })
@@ -127,7 +122,6 @@ test('无候选返回 null（调用方须据此拒绝删除）', () => {
   assert.equal(pickGenerationLog(['session.lock', 'notes.txt']), null)
 })
 
-console.log('\n[6] candidateSessionDirs：候选而非单值')
 test('优先返回记录的原始路径', () => {
   const out = candidateSessionDirs({ root: '/root', cwd: '/a', sessionId: 's1', originalSessionDir: '/x/y/s1' })
   assert.equal(out[0], '/x/y/s1')

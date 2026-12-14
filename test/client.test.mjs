@@ -15,6 +15,7 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -25,29 +26,6 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
 const CLIENT_PATH = join(PKG_DIR, 'lib', 'client.js')
 const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8'))
-
-let passed = 0
-let failed = 0
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
-async function testAsync(label, fn) {
-  try {
-    await fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
 
 // ── mock React（够组件渲染分支用）────────────────────────────────────────────
 function makeReactStub() {
@@ -100,7 +78,6 @@ function loadClientBundle({ react } = {}) {
   return { entry: captured, exports }
 }
 
-console.log('\n[1] bundle 格式（DSH 客户端硬性要求）')
 test('源码是 ModuleLoader 包装（非普通 ESM）', () => {
   const source = readFileSync(CLIENT_PATH, 'utf8')
   assert.ok(source.includes('window.__ModuleLoader__.load('), '必须是 ModuleLoader 包装格式')
@@ -134,7 +111,6 @@ test('dsh.client.platform 是 web', () => {
   assert.equal(pkg.dsh.client.platform, 'web')
 })
 
-console.log('\n[2] 座位契约：只注册 settings.section（list 槽、纯增量）')
 const reactStub = makeReactStub()
 const { exports: clientExports } = loadClientBundle({ react: reactStub })
 
@@ -198,7 +174,6 @@ function makeLocaleMock() {
   })
 }
 
-console.log('\n[3] ★ API 前缀与宿主一致（防两端漂移）')
 test('客户端 API 前缀 === 宿主 API_PREFIX', () => {
   const source = readFileSync(CLIENT_PATH, 'utf8')
   const m = /const API = '([^']+)'/.exec(source)
@@ -262,11 +237,10 @@ test('客户端 UI 确实调用了这些端点（清单不是空头承诺）', (
   }
 })
 
-console.log('\n[3b] ★ 删除按钮的禁用条件（回归：打开过的归档会话删不掉）')
-{
+test("[3b] ★ 删除按钮的禁用条件（回归：打开过的归档会话删不掉）", async (t) => {
   const source = readFileSync(CLIENT_PATH, 'utf8')
 
-  test('删除按钮的 disabled 只依据 running，不依据 live', () => {
+  await t.test('删除按钮的 disabled 只依据 running，不依据 live', () => {
     // 找归档行删除按钮的 disabled 表达式
     const m = /disabled: busy !== null \|\| item\.state === 'missing' \|\| item\.(\w+),/.exec(source)
     assert.ok(m !== null, '未找到删除按钮的 disabled 表达式（结构可能已变）')
@@ -274,50 +248,48 @@ console.log('\n[3b] ★ 删除按钮的禁用条件（回归：打开过的归�
       `删除按钮应只因 running 禁用，实际依据 item.${m[1]} —— ` +
       'live 只表示"打开过"，用它禁用会让用户无法删除看过的归档会话')
   })
-  test('源码中不存在 "item.live" 直接作为禁用条件', () => {
+  await t.test('源码中不存在 "item.live" 直接作为禁用条件', () => {
     assert.equal(/disabled:[^\n]*item\.live/.test(source), false,
       '不得用 item.live 作为任何按钮的禁用条件')
   })
-  test('运行中与已打开有各自的文案（不会混淆）', () => {
+  await t.test('运行中与已打开有各自的文案（不会混淆）', () => {
     assert.ok(source.includes("running: '（运行中，需先暂停）'"), '应有 running 文案')
     assert.ok(source.includes("opened: '（已打开）'"), '应有 opened 文案')
   })
-  test('meta 行同时处理 running 与 live 两种状态', () => {
+  await t.test('meta 行同时处理 running 与 live 两种状态', () => {
     assert.ok(/item\.running \? t\('running'\) : \(item\.live \? t\('opened'\) : null\)/.test(source),
       'meta 行应区分 running / live')
   })
-}
+})
 
-console.log('\n[3c] ★ 恢复后必须刷新核心会话列表（回归：恢复后要手动刷新页面）')
-{
+test("[3c] ★ 恢复后必须刷新核心会话列表（回归：恢复后要手动刷新页面）", async (t) => {
   const source = readFileSync(CLIENT_PATH, 'utf8')
 
-  test('调用了官方客户端会话服务的 refresh（核心列表重列）', () => {
+  await t.test('调用了官方客户端会话服务的 refresh（核心列表重列）', () => {
     assert.ok(/sessions\.refresh\s*\(/.test(source),
       '应调用 sessions.refresh() —— 否则恢复出来的会话不会自动出现在侧边栏')
   })
-  test('通过 ctx.get(\'sessions\') 可选获取，而非硬依赖', () => {
+  await t.test('通过 ctx.get(\'sessions\') 可选获取，而非硬依赖', () => {
     assert.ok(/ctx\.get\('sessions'\)/.test(source), "应用 ctx.get('sessions') 可选获取")
   })
-  test('★ 全程有 typeof 守卫 + try/catch（拿不到就降级为手动刷新）', () => {
+  await t.test('★ 全程有 typeof 守卫 + try/catch（拿不到就降级为手动刷新）', () => {
     assert.ok(/typeof sessions\.refresh !== 'function'/.test(source), '应有 typeof 守卫')
     assert.ok(/catch \(error\) \{[\s\S]{0,200}sessions\.refresh\(\) 失败/.test(source), '应有降级告警')
   })
-  test('刷新发生在操作成功之后（与 refreshBoth 相邻）', () => {
+  await t.test('刷新发生在操作成功之后（与 refreshBoth 相邻）', () => {
     const idx = source.indexOf('await refreshCoreSessions()')
     assert.ok(idx > 0, '应调用 refreshCoreSessions()')
     const before = source.slice(Math.max(0, idx - 400), idx)
     assert.ok(before.includes('await refreshBoth()'), '刷新核心列表应紧随本地视图刷新')
     assert.ok(before.includes("setNotice({ kind: 'ok'"), '且只在成功分支里')
   })
-  test('未在 dsh.client.inject 里声明（因为不 require 它，只按服务取用）', () => {
+  await t.test('未在 dsh.client.inject 里声明（因为不 require 它，只按服务取用）', () => {
     const declared = pkg.dsh.client.inject
     assert.equal(declared.includes('@deepseek-ai/dsh-api-session-controller'), false,
       '我们只 ctx.get 服务、不 require 模块，不应声明该客户端模块')
   })
-}
+})
 
-console.log('\n[4] 降级：服务缺失时不抛错（不影响 DSH 启动）')
 test('slots 缺失时只告警、不抛错', () => {
   const ctx = { get: () => undefined, effect() {}, logger: { warn() {}, error() {} } }
   let threw = null
@@ -331,7 +303,6 @@ test('locale 缺失时仍能注册设置页（字典降级）', () => {
   assert.equal(registrations.length, 1)
 })
 
-console.log('\n[5] 渲染分支（用 mock React 调组件函数）')
 function renderSection(component) {
   const React = reactStub
   React.__resetCursor()
@@ -375,6 +346,3 @@ function flatten(node, out = []) {
     assert.equal(typeof Section, 'function')
   })
 }
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)

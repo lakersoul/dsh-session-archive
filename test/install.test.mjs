@@ -10,11 +10,12 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { makeTempDir, removeTempDir } from './support/temp.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
@@ -22,22 +23,9 @@ const INSTALL = join(PKG_DIR, 'install.mjs')
 const NAME = 'dsh-session-archive'
 const ROW_ID = 'session-archive'
 
-let passed = 0
-let failed = 0
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
-
 /** 造一个与真实 profile 同构的沙盒。 */
 function makeSandbox({ patchBody = null, manifestExtra = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'sa-install-'))
+  const dir = makeTempDir('sa-install-')
   mkdirSync(join(dir, 'node_modules'), { recursive: true })
   const manifest = {
     name: 'sandbox-profile',
@@ -62,81 +50,77 @@ function readManifest(sandbox) {
   return JSON.parse(readFileSync(join(sandbox, 'package.json'), 'utf8'))
 }
 
-console.log('\n[1] dry-run 不落盘')
-{
+test("[1] dry-run 不落盘", async (t) => {
   const sandbox = makeSandbox()
   const before = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r = runInstaller(sandbox, ['--dry-run'])
-  test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
-  test('manifest 未被改写', () => {
+  await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
+  await t.test('manifest 未被改写', () => {
     assert.equal(readFileSync(join(sandbox, 'package.json'), 'utf8'), before)
   })
-  test('未建立符号链接', () => {
+  await t.test('未建立符号链接', () => {
     assert.equal(existsSync(join(sandbox, 'node_modules', NAME)), false)
   })
-  test('输出里说明了将要做的改动', () => {
+  await t.test('输出里说明了将要做的改动', () => {
     assert.ok(r.stdout.includes('计划改动'))
     assert.ok(r.stdout.includes('dsh.profile.bundles 追加'))
   })
-  test('输出里声明了不变量', () => {
+  await t.test('输出里声明了不变量', () => {
     assert.ok(r.stdout.includes('未禁用任何原生核心行'))
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[2] 正规 bundle 通道：安装')
-{
+test("[2] 正规 bundle 通道：安装", async (t) => {
   const sandbox = makeSandbox({ patchBody: '- id: hmr\n  disabled: false\n' })
   const r = runInstaller(sandbox)
-  test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
+  await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
 
   const manifest = readManifest(sandbox)
-  test('dependencies 记录 link: 规格', () => {
+  await t.test('dependencies 记录 link: 规格', () => {
     assert.equal(manifest.dependencies[NAME], `link:${PKG_DIR}`)
   })
-  test('bundles 追加了包名（置于末位）', () => {
+  await t.test('bundles 追加了包名（置于末位）', () => {
     const bundles = manifest.dsh.profile.bundles
     assert.equal(bundles[bundles.length - 1], NAME)
   })
-  test('建立符号链接指向本包目录', () => {
+  await t.test('建立符号链接指向本包目录', () => {
     const link = join(sandbox, 'node_modules', NAME)
     assert.equal(lstatSync(link).isSymbolicLink(), true)
     assert.equal(readlinkSync(link), PKG_DIR)
   })
-  test('manifest 备份已生成', () => {
+  await t.test('manifest 备份已生成', () => {
     const backups = readdirSync(sandbox).filter((f) => f.startsWith('package.json.bak-'))
     assert.ok(backups.length >= 1, '应生成备份')
   })
-  test('★ 不变量：未 disabled 任何原生核心行', () => {
+  await t.test('★ 不变量：未 disabled 任何原生核心行', () => {
     const patch = readFileSync(join(sandbox, 'cordis.patch.yml'), 'utf8')
     for (const row of ['workspace', 'session-projection-cache', 'ui-workspace']) {
       const re = new RegExp(`-\\s*id:\\s*${row}\\s*\\n\\s*disabled:\\s*true`)
       assert.equal(re.test(patch), false, `不得禁用 ${row}`)
     }
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[3] 幂等：重复安装不产生重复条目')
-{
+test("[3] 幂等：重复安装不产生重复条目", async (t) => {
   const sandbox = makeSandbox()
   runInstaller(sandbox)
   const first = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r2 = runInstaller(sandbox)
   const second = readFileSync(join(sandbox, 'package.json'), 'utf8')
 
-  test('第二次退出码 0', () => assert.equal(r2.status, 0, r2.stderr))
-  test('manifest 完全未变', () => assert.equal(second, first))
-  test('提示已是目标状态', () => assert.ok(r2.stdout.includes('已是目标状态')))
-  test('bundles 里只有一条', () => {
+  await t.test('第二次退出码 0', () => assert.equal(r2.status, 0, r2.stderr))
+  await t.test('manifest 完全未变', () => assert.equal(second, first))
+  await t.test('提示已是目标状态', () => assert.ok(r2.stdout.includes('已是目标状态')))
+  await t.test('bundles 里只有一条', () => {
     const bundles = readManifest(sandbox).dsh.profile.bundles
     assert.equal(bundles.filter((b) => b === NAME).length, 1)
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[3b] ★ 相对符号链接：解析正确即视为已就绪（防误报"指向他处"）')
-{
+test("[3b] ★ 相对符号链接：解析正确即视为已就绪（防误报\"指向他处\"）", async (t) => {
   const sandbox = makeSandbox()
   runInstaller(sandbox)
   // 把绝对链接改写成**相对**链接 —— 这正是 pnpm 规范化 link: 依赖后的形态。
@@ -147,92 +131,88 @@ console.log('\n[3b] ★ 相对符号链接：解析正确即视为已就绪（�
   symlinkSync(process.platform === 'win32' ? PKG_DIR : rel, link, process.platform === 'win32' ? 'junction' : 'dir')
 
   const literal = readlinkSync(link)
-  test('链接字面量确实是相对的', () => assert.ok(!literal.startsWith('/'), literal))
-  test('但解析后指向本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
+  await t.test('链接字面量确实是相对的', () => assert.ok(!literal.startsWith('/'), literal))
+  await t.test('但解析后指向本包目录', () => assert.equal(realpathSync(link), realpathSync(PKG_DIR)))
 
   const r = runInstaller(sandbox)
-  test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
-  test('★ 不误报需要改动', () => {
+  await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
+  await t.test('★ 不误报需要改动', () => {
     assert.ok(!r.stdout.includes('指向他处'), `不该报"指向他处"：\n${r.stdout}`)
     assert.ok(r.stdout.includes('已是目标状态'), r.stdout)
   })
-  test('链接未被改写（仍是相对的）', () => assert.equal(readlinkSync(link), literal))
+  await t.test('链接未被改写（仍是相对的）', () => assert.equal(readlinkSync(link), literal))
 
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[4] 卸载：两条通道都清')
-{
+test("[4] 卸载：两条通道都清", async (t) => {
   const sandbox = makeSandbox()
   runInstaller(sandbox)
   const r = runInstaller(sandbox, ['--remove'])
 
-  test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
+  await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
   const manifest = readManifest(sandbox)
-  test('dependencies 条目已移除', () => assert.equal(manifest.dependencies[NAME], undefined))
-  test('bundles 条目已移除', () => {
+  await t.test('dependencies 条目已移除', () => assert.equal(manifest.dependencies[NAME], undefined))
+  await t.test('bundles 条目已移除', () => {
     assert.equal(manifest.dsh.profile.bundles.includes(NAME), false)
   })
-  test('符号链接已删除', () => {
+  await t.test('符号链接已删除', () => {
     assert.equal(existsSync(join(sandbox, 'node_modules', NAME)), false)
   })
-  test('其它 bundle 未受影响', () => {
+  await t.test('其它 bundle 未受影响', () => {
     assert.ok(manifest.dsh.profile.bundles.includes('@deepseek-ai/dsh-base'))
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[5] ★ 不变量拦截：patch 层若禁用原生行，安装必须被拒绝')
-{
+test("[5] ★ 不变量拦截：patch 层若禁用原生行，安装必须被拒绝", async (t) => {
   const sandbox = makeSandbox({ patchBody: '- id: workspace\n  disabled: true\n' })
   const before = readFileSync(join(sandbox, 'package.json'), 'utf8')
   const r = runInstaller(sandbox)
 
-  test('退出码非 0', () => assert.equal(r.status, 1, '必须拒绝写入'))
-  test('报错说明了违反的不变量', () => {
+  await t.test('退出码非 0', () => assert.equal(r.status, 1, '必须拒绝写入'))
+  await t.test('报错说明了违反的不变量', () => {
     assert.ok(r.stderr.includes('检测到对原生核心行的禁用'), r.stderr)
     assert.ok(r.stderr.includes('workspace'))
   })
-  test('★ manifest 未被改写（拒绝时不半写）', () => {
+  await t.test('★ manifest 未被改写（拒绝时不半写）', () => {
     assert.equal(readFileSync(join(sandbox, 'package.json'), 'utf8'), before)
   })
-  test('未建立符号链接', () => {
+  await t.test('未建立符号链接', () => {
     assert.equal(existsSync(join(sandbox, 'node_modules', NAME)), false)
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[6] 三种原生行逐一拦截')
-{
+test("[6] 三种原生行逐一拦截", async (t) => {
   for (const row of ['workspace', 'session-projection-cache', 'ui-workspace']) {
     const sandbox = makeSandbox({ patchBody: `- id: ${row}\n  disabled: true\n` })
     const r = runInstaller(sandbox)
-    test(`禁用 ${row} → 被拒绝`, () => {
+    await t.test(`禁用 ${row} → 被拒绝`, () => {
       assert.equal(r.status, 1, `应拒绝 ${row}`)
       assert.ok(r.stderr.includes(row))
     })
-    rmSync(sandbox, { recursive: true, force: true })
+    removeTempDir(sandbox)
   }
-}
+})
 
-console.log('\n[7] 手动通道：写入手动段并摘除 bundle 条目')
-{
+test("[7] 手动通道：写入手动段并摘除 bundle 条目", async (t) => {
   const sandbox = makeSandbox({ patchBody: '# profile patch\n- id: hmr\n  disabled: false\n' })
   const r = runInstaller(sandbox, ['--manual'])
 
-  test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
+  await t.test('退出码 0', () => assert.equal(r.status, 0, r.stderr))
   const patch = readFileSync(join(sandbox, 'cordis.patch.yml'), 'utf8')
-  test('patch 里出现本插件的手动段标记', () => {
+  await t.test('patch 里出现本插件的手动段标记', () => {
     assert.ok(patch.includes(`${NAME}:begin`))
     assert.ok(patch.includes(`${NAME}:end`))
   })
-  test('手动段引用 host 绝对路径', () => {
+  await t.test('手动段引用 host 绝对路径', () => {
     assert.ok(patch.includes(join(PKG_DIR, 'lib', 'index.js')))
   })
-  test('bundles 里**没有**本包（避免双挂）', () => {
+  await t.test('bundles 里**没有**本包（避免双挂）', () => {
     assert.equal(readManifest(sandbox).dsh.profile.bundles.includes(NAME), false)
   })
-  test('原有 patch 内容未被破坏', () => {
+  await t.test('原有 patch 内容未被破坏', () => {
     assert.ok(patch.includes('# profile patch'))
     assert.ok(patch.includes('- id: hmr'))
   })
@@ -240,35 +220,31 @@ console.log('\n[7] 手动通道：写入手动段并摘除 bundle 条目')
   // 再切回正规通道：手动段应被摘除
   const r2 = runInstaller(sandbox)
   const patch2 = readFileSync(join(sandbox, 'cordis.patch.yml'), 'utf8')
-  test('切回正规通道后手动段被摘除', () => {
+  await t.test('切回正规通道后手动段被摘除', () => {
     assert.equal(r2.status, 0, r2.stderr)
     assert.equal(patch2.includes(`${NAME}:begin`), false)
   })
-  test('切回后 bundles 里有本包', () => {
+  await t.test('切回后 bundles 里有本包', () => {
     assert.ok(readManifest(sandbox).dsh.profile.bundles.includes(NAME))
   })
-  rmSync(sandbox, { recursive: true, force: true })
-}
+  removeTempDir(sandbox)
+})
 
-console.log('\n[8] 边界：manifest 缺失 / 非法 JSON')
-{
-  const empty = mkdtempSync(join(tmpdir(), 'sa-install-'))
+test("[8] 边界：manifest 缺失 / 非法 JSON", async (t) => {
+  const empty = makeTempDir('sa-install-')
   const r = runInstaller(empty)
-  test('缺 manifest → 明确报错并退出 1', () => {
+  await t.test('缺 manifest → 明确报错并退出 1', () => {
     assert.equal(r.status, 1)
     assert.ok(r.stderr.includes('找不到 profile manifest'))
   })
-  rmSync(empty, { recursive: true, force: true })
+  removeTempDir(empty)
 
-  const bad = mkdtempSync(join(tmpdir(), 'sa-install-'))
+  const bad = makeTempDir('sa-install-')
   writeFileSync(join(bad, 'package.json'), '{not json', 'utf8')
   const r2 = runInstaller(bad)
-  test('非法 JSON → 明确报错并退出 1', () => {
+  await t.test('非法 JSON → 明确报错并退出 1', () => {
     assert.equal(r2.status, 1)
     assert.ok(r2.stderr.includes('不是合法 JSON'))
   })
-  rmSync(bad, { recursive: true, force: true })
-}
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)
+  removeTempDir(bad)
+})

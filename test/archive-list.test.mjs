@@ -20,7 +20,6 @@ import {
 
 const hdr = (id, extra = {}) => ({ id, createdAt: 1000, updatedAt: 2000, cwd: '/w', ...extra })
 
-console.log('\n[1] headerOf：两种持久化形状都要认')
 test('接受 {header} 快照形状（0.1.5-rc.2）', () => {
   assert.equal(headerOf({ header: hdr('s1'), revision: 1 })?.id, 's1')
 })
@@ -37,7 +36,6 @@ test('header 为 null 时退回裸对象自身', () => {
   assert.equal(headerOf({ header: null, id: 's3' })?.id, 's3')
 })
 
-console.log('\n[2] buildHeaderIndex：实时优先')
 test('实时覆盖同 id 的持久化记录', () => {
   const idx = buildHeaderIndex([hdr('s1', { cwd: '/live' })], [{ header: hdr('s1', { cwd: '/disk' }) }])
   assert.equal(idx.get('s1').live, true)
@@ -52,13 +50,11 @@ test('忽略无法归一化的条目', () => {
   assert.equal(idx.size, 1)
 })
 
-console.log('\n[3] activityOf')
 test('优先 updatedAt', () => assert.equal(activityOf({ createdAt: 1, updatedAt: 9 }), 9))
 test('退回 createdAt', () => assert.equal(activityOf({ createdAt: 5 }), 5))
 test('都没有则 0', () => assert.equal(activityOf({}), 0))
 test('非有限数视为缺失', () => assert.equal(activityOf({ updatedAt: NaN, createdAt: 3 }), 3))
 
-console.log('\n[4] resolveArchivedSessions：主流程')
 test('正常条目带出 title/cwd/时间', () => {
   const { items } = resolveArchivedSessions({
     archivedIds: ['s1'],
@@ -80,7 +76,6 @@ test('实时会话标记 live=true', () => {
   assert.equal(items[0].live, true)
 })
 
-console.log('\n[5] 陈旧归档标记：必须报告，绝不擅自清理')
 test('找不到的 id 标为 missing 并保留在结果里', () => {
   const { items, summary } = resolveArchivedSessions({ archivedIds: ['ghost'], persistedItems: [hdr('s1')] })
   assert.equal(items.length, 1)
@@ -104,7 +99,6 @@ test('解析结果里不含"删除标记"之类的副作用字段', () => {
   ])
 })
 
-console.log('\n[6] 去重与排序')
 test('重复 id 只出现一次', () => {
   const { items, summary } = resolveArchivedSessions({ archivedIds: ['s1', 's1', 's1'], persistedItems: [hdr('s1')] })
   assert.equal(items.length, 1)
@@ -140,7 +134,6 @@ test('missing 条目 activityAt=0，排在最后', () => {
   assert.deepEqual(items.map((i) => i.sessionId), ['real', 'ghost'])
 })
 
-console.log('\n[7] summary 计数')
 test('ok / missing / live 分别计数', () => {
   const { summary } = resolveArchivedSessions({
     archivedIds: ['a', 'b', 'c', 'ghost'],
@@ -159,13 +152,11 @@ test('archivedIds 非数组时按空处理', () => {
   assert.equal(summary.total, 0)
 })
 
-console.log('\n[8] 无 cwd 的会话（_no-cwd 分组）')
 test('cwd 缺失时归一为 null 而不是 undefined', () => {
   const { items } = resolveArchivedSessions({ archivedIds: ['s1'], persistedItems: [hdr('s1', { cwd: undefined })] })
   assert.equal(items[0].cwd, null)
 })
 
-console.log('\n[9] ★ running 与 live 必须区分（回归：打开过的归档会话删不掉）')
 test('live 会话的 running 默认为 false', () => {
   const { items } = resolveArchivedSessions({ archivedIds: ['s1'], liveHeaders: [hdr('s1')] })
   assert.equal(items[0].live, true)

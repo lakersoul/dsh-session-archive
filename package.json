@@ -54,10 +54,10 @@
   ],
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/paths.js && node --check lib/archive-list.js && node --check lib/unarchive.js && node --check lib/trash.js && node --check lib/trash-io.js && node --check install.mjs",
-    "test": "node test/run.mjs",
-    "test:host": "node test/run.mjs --tier=host",
-    "test:all": "node test/run.mjs --tier=all",
-    "coverage": "node test/coverage.mjs",
+    "test": "node --test test/paths.test.mjs test/paths.disk.test.mjs test/archive-list.test.mjs test/unarchive.test.mjs test/trash.test.mjs test/trash-io.test.mjs test/host.apply.test.mjs test/ghost-regression.test.mjs test/client.test.mjs test/hardening.test.mjs test/install.test.mjs test/agent-ownership.test.mjs",
+    "test:host": "node --test test/composition.test.mjs",
+    "test:all": "npm test && npm run test:host",
+    "coverage": "node --test --experimental-test-coverage test/paths.test.mjs test/paths.disk.test.mjs test/archive-list.test.mjs test/unarchive.test.mjs test/trash.test.mjs test/trash-io.test.mjs test/host.apply.test.mjs test/ghost-regression.test.mjs test/client.test.mjs test/hardening.test.mjs test/install.test.mjs test/agent-ownership.test.mjs",
     "e2e": "node test/e2e-runtime.mjs"
   },
   "keywords": [

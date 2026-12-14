@@ -17,13 +17,13 @@
 - **不要声明 `dsh.engines.dsh`**：node-semver 静态区间无法跨元组匹配 rc 版本（原因见 `README.md`）。
 - **不能修改会话副本 id**：id 内嵌在日志头里，改名会让 `persistence.open` 判为损坏。
 - **删除时不要清投影缓存**：缓存行存着 `title`，清掉会导致侧边栏标题退化。
-- **运行态与所有权保护**：DSH 0.3 下若 `sessionData` 存在且 `agents` 仍持有会话（含空闲态），必须在磁盘操作前拒绝删除；传统路径下 `live` ≠ `running`，仅真正运行中拒绝。
+- **运行态与所有权保护**：DSH 0.3 下若 `sessionData` 存在，删除前须先确认所有权：`agents` 不可读/读取失败时 fail-closed（`session-ownership-unknown`，503）；`agents` 仍持有会话（含空闲态）时拒绝（`session-agent-owned`，409）；两者都必须在磁盘操作前拒绝。传统路径下 `live` ≠ `running`，仅真正运行中拒绝（`session-running`）。
 - **删除/恢复必须对称**：删除需 `detachSession` + 触发 `api-session/removed`；恢复需 `attachSession` + 客户端 `sessions.refresh()`。
 - **测试隔离与清理**：测试绝不扫描使用者真实 `~/.dsh/sessions`；路径/磁盘测试自建临时夹具，e2e 通过 harness 在隔离 `DSH_HOME` 中创建会话；清理临时目录须使用同步 `rmSync`。
 
 ## 开发与验证
 
-- **语法与单测**：`npm run check`、`npm test`（12 套自包含单元/回归测试，不需要安装 DSH）。
+- **语法与单测**：`npm run check`、`npm test`（12 套自包含单元/回归测试，不需要安装 DSH；由 `node --test` 直接运行 `node:test` 套件）。
 - **宿主组装**：`npm run test:host`（1 套，需要已安装 DSH；在临时 `DSH_HOME` 中用真实加载器装配）。
 - **端到端验证**：`npm run e2e`（自行在隔离 `DSH_HOME` 中创建合成会话；需要已安装 DSH，可用 `DSH_BIN` 指定 CLI）。
 - **测试环境**：变量与夹具说明见 `README.md`「测试」。

@@ -3,7 +3,7 @@
 DSH Web 插件：**会话归档管理** —— 恢复已归档会话、把会话删除到**可恢复的回收站**、以及手动管理该回收站。
 
 > 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.3.0-rc.1` 上验证；
-> 13 套测试（12 套自包含单元/回归 + 1 套宿主组装）及真实运行时 e2e 43 项通过。
+> 13 套测试（12 套自包含单元/回归 + 1 套宿主组装）及真实运行时 e2e 49 项通过。
 
 [English](./README_EN.md) · **中文**
 
@@ -164,7 +164,7 @@ patches/dsh-session-archive/
 
 - 会话工件必须是**规范布局** `session.v<N>.jsonl[.zstd]`。旧扁平布局 `session.jsonl.zstd`
   会被宿主自己的后端拒绝（`legacyLayout`），本插件同样不处理。
-- **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在且目标会话仍由 `agents` 持有（含空闲态），会在任何磁盘操作前拒绝删除；结束任务并重启 DSH 后可按冷会话处理。
+- **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在，删除前会先确认所有权：`agents` 不可读或读取失败时 fail-closed 返回 `session-ownership-unknown`（503）；`agents` 仍持有会话（含空闲态）时返回 `session-agent-owned`（409）。两者都在任何磁盘操作前拒绝；结束任务并重启 DSH 后可按冷会话处理。
 - 归档会话的**标题**通过日志回填取得：实时会话走 `sessionTitle`（零开销），
   冷会话走 `sessionQuery.observeSession()`（宿主按 revision 缓存）。
   为控制开销，**每次列表最多回填 24 个**冷会话，其余等下次调用补齐；
@@ -202,7 +202,7 @@ patches/dsh-session-archive/
 |---|---|
 | `sessionArchive.list` | 列已归档会话（含陈旧标记 `state:'missing'`） |
 | `sessionArchive.unarchive` | 恢复归档（`allowStale:true` 才清陈旧标记） |
-| `sessionArchive.delete` | 删除到回收站（运行中会话拒绝） |
+| `sessionArchive.delete` | 删除到回收站（运行中/智能体持有：409；所有权无法确认：503） |
 | `sessionArchive.trash` | 列回收站（含 `broken` 坏条目报告） |
 | `sessionArchive.restore` | 从回收站恢复到原位置 |
 | `sessionArchive.purge` | 彻底清除单条（不可逆） |
@@ -259,20 +259,20 @@ node install.mjs --remove      # 卸载
 npm test                 # 12 套自包含单元/回归测试（不需要安装 DSH）
 npm run test:host        # 1 套宿主组装测试（需要已安装 DSH，隔离 DSH_HOME）
 npm run test:all         # unit + host（不含 e2e）
-npm run coverage         # 单元层覆盖率（V8 精确覆盖）
-npm run e2e              # 真实 DSH 运行时端到端（43 项，起隔离实例，约 1–2 分钟）
+npm run coverage         # 单元层覆盖率（Node 内置 V8 覆盖率）
+npm run e2e              # 真实 DSH 运行时端到端（49 项，起隔离实例，约 1–2 分钟）
 ```
 
 默认的 `npm test` 只运行不依赖本机 DSH 安装的套件，不需要会话夹具环境变量。`npm run test:host` 需要本机已安装 DSH：它会在临时 `DSH_HOME` 中用真实加载器装配插件；`DSH_BIN` 未设置时按 PATH 或默认路径查找。
 `npm run e2e` 还会启动真实 web 实例，因此独立于上面两层。它在隔离 `DSH_HOME` 中通过测试 harness 创建自己的会话，不读取外部会话样本；但也需要本机 DSH 和可用 profile 的 `node_modules`，不会改动真实 profile 或运行中的实例。
 
-部分单元套件已迁移到 Node 内置测试运行器（`node:test`）；目前仍由 `test/run.mjs` 统一入口启动，迁移可按文件渐进。
+13 套默认测试均已使用 Node 内置测试运行器（`node:test`），由 `node --test` 直接运行；`test/support/` 提供共享的临时目录、DSH CLI 解析与 mock context 工具。
 
 测试环境变量：
 
 | 变量 | 用于 | 说明 |
 |---|---|---|
-| `DSH_BIN` | `composition.test.mjs` / e2e | 可选的 DSH CLI 入口。Windows 建议指向 DSH 安装包的 `lib/bin.js`；未设置时按 PATH 查找，composition 测试在 Windows 上会用 shell 解析 `dsh`。 |
+| `DSH_BIN` | `composition.test.mjs` / e2e | 可选的 DSH CLI 入口。Windows 建议指向 DSH 安装包的 `lib/bin.js`；未设置时按 PATH 查找（非 `.js` 命令在 Windows 上经 shell 解析）。 |
 | `SA_REAL_PROFILE` | e2e | 可选，用于取其 `node_modules` 的真实 web profile；默认 `~/.dsh/profiles/web`。 |
 | `SA_E2E_PORT` | e2e | 可选，隔离实例使用的端口；默认 `4092`。 |
 

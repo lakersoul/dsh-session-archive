@@ -14,8 +14,7 @@
  */
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import {
@@ -26,9 +25,10 @@ import {
   projectKey,
   sessionDir,
 } from '../lib/paths.js'
+import { makeTempDir, removeTempDir } from './support/temp.mjs'
 
-const ROOT = mkdtempSync(join(tmpdir(), 'sa-paths-disk-'))
-after(() => rmSync(ROOT, { recursive: true, force: true }))
+const ROOT = makeTempDir('sa-paths-disk-')
+after(() => removeTempDir(ROOT))
 
 const SESSION_ID = 'session-abc'
 const knownMapping = [

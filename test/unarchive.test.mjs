@@ -11,6 +11,7 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import {
   hasNativeUnarchive,
   UNARCHIVE_ERROR,
@@ -19,29 +20,6 @@ import {
   planUnarchiveMany,
   unarchiveSession,
 } from '../lib/unarchive.js'
-
-let passed = 0
-let failed = 0
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
-async function testAsync(label, fn) {
-  try {
-    await fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
 
 /** 造一个忠实于真实实现的 registry mock（enqueueOperation 串行 + setState 双写）。 */
 function mockRegistry(initialIds = ['a', 'b', 'c']) {
@@ -77,7 +55,6 @@ function mockRegistry(initialIds = ['a', 'b', 'c']) {
   return { registry, record }
 }
 
-console.log('\n[1] planUnarchive：纯函数边界')
 test('正常移除', () => {
   const r = planUnarchive(['a', 'b'], 'a')
   assert.equal(r.ok, true)
@@ -111,7 +88,6 @@ test('不修改入参数组', () => {
   assert.deepEqual(input, ['a', 'b'])
 })
 
-console.log('\n[2] planUnarchiveMany：批量')
 test('移除多个并报告 removed', () => {
   const r = planUnarchiveMany(['a', 'b', 'c'], ['a', 'c'])
   assert.deepEqual(r.next, ['b'])
@@ -133,8 +109,7 @@ test('忽略非法目标', () => {
   assert.deepEqual(r.removed, [])
 })
 
-console.log('\n[3] persistArchivedIds：必须走 registry 的串行队列')
-await testAsync('调用 enqueueOperation 且写盘一次', async () => {
+test('调用 enqueueOperation 且写盘一次', async () => {
   const { registry, record } = mockRegistry(['a', 'b'])
   const r = await persistArchivedIds(registry, ['b'])
   assert.equal(r.ok, true)
@@ -143,32 +118,32 @@ await testAsync('调用 enqueueOperation 且写盘一次', async () => {
   assert.deepEqual(record.persisted[0].archivedSessionIds, ['b'])
   assert.equal(r.persistedVia, 'registry.enqueueOperation+setState')
 })
-await testAsync('同步更新内存 state（不是只写盘）', async () => {
+test('同步更新内存 state（不是只写盘）', async () => {
   const { registry } = mockRegistry(['a', 'b'])
   await persistArchivedIds(registry, ['b'])
   assert.deepEqual(registry.state.archivedSessionIds, ['b'])
 })
-await testAsync('保留 state 的其它字段', async () => {
+test('保留 state 的其它字段', async () => {
   const { registry, record } = mockRegistry(['a'])
   await persistArchivedIds(registry, [])
   assert.equal(record.persisted[0].initialized, true)
   assert.deepEqual(record.persisted[0].workspaceIds, ['w1'])
 })
-await testAsync('registry 缺失 → 明确失败，不抛错', async () => {
+test('registry 缺失 → 明确失败，不抛错', async () => {
   for (const bad of [undefined, null]) {
     const r = await persistArchivedIds(bad, [])
     assert.equal(r.ok, false)
     assert.equal(r.reason, UNARCHIVE_ERROR.REGISTRY_UNREADABLE)
   }
 })
-await testAsync('缺少 enqueueOperation/setState → 明确失败（不退回直写）', async () => {
+test('缺少 enqueueOperation/setState → 明确失败（不退回直写）', async () => {
   const partial = { state: { archivedSessionIds: [] } }
   const r = await persistArchivedIds(partial, [])
   assert.equal(r.ok, false)
   assert.equal(r.reason, UNARCHIVE_ERROR.REGISTRY_UNREADABLE)
   assert.ok(r.detail.includes('enqueueOperation'))
 })
-await testAsync('setState 抛错 → persist-failed 且带原因', async () => {
+test('setState 抛错 → persist-failed 且带原因', async () => {
   const { registry } = mockRegistry(['a'])
   registry.setState = async () => { throw new Error('disk full') }
   const r = await persistArchivedIds(registry, [])
@@ -177,8 +152,7 @@ await testAsync('setState 抛错 → persist-failed 且带原因', async () => {
   assert.ok(r.detail.includes('disk full'))
 })
 
-console.log('\n[4] 并发写不丢更新（串行区内重读 state）')
-await testAsync('两个并发恢复都生效', async () => {
+test('两个并发恢复都生效', async () => {
   const { registry, record } = mockRegistry(['a', 'b', 'c'])
   // 模拟两个独立请求：各自先读 state 再写
   const p1 = unarchiveSession({ registry, sessionKnown: () => true }, 'a')
@@ -191,29 +165,28 @@ await testAsync('两个并发恢复都生效', async () => {
   assert.equal(record.maxConcurrentSerial, 1, '串行区内不应并发')
 })
 
-console.log('\n[5] unarchiveSession：整体流程')
-await testAsync('正常恢复', async () => {
+test('正常恢复', async () => {
   const { registry } = mockRegistry(['a', 'b'])
   const r = await unarchiveSession({ registry, sessionKnown: () => true }, 'a')
   assert.equal(r.ok, true)
   assert.equal(r.changed, true)
   assert.deepEqual(r.next, ['b'])
 })
-await testAsync('幂等：本就不在归档集合里', async () => {
+test('幂等：本就不在归档集合里', async () => {
   const { registry, record } = mockRegistry(['a'])
   const r = await unarchiveSession({ registry, sessionKnown: () => true }, 'zzz')
   assert.equal(r.ok, true)
   assert.equal(r.changed, false)
   assert.equal(record.persisted.length, 0, '无变更时不应写盘')
 })
-await testAsync('陈旧标记：默认拒绝清除', async () => {
+test('陈旧标记：默认拒绝清除', async () => {
   const { registry, record } = mockRegistry(['ghost'])
   const r = await unarchiveSession({ registry, sessionKnown: () => false }, 'ghost')
   assert.equal(r.ok, false)
   assert.equal(r.reason, UNARCHIVE_ERROR.SESSION_GONE)
   assert.equal(record.persisted.length, 0, '拒绝时不应写盘')
 })
-await testAsync('陈旧标记：显式 allowStale 才清除', async () => {
+test('陈旧标记：显式 allowStale 才清除', async () => {
   const { registry, record } = mockRegistry(['ghost'])
   const r = await unarchiveSession({ registry, sessionKnown: () => false }, 'ghost', { allowStale: true })
   assert.equal(r.ok, true)
@@ -221,18 +194,18 @@ await testAsync('陈旧标记：显式 allowStale 才清除', async () => {
   assert.equal(record.persisted.length, 1)
   assert.deepEqual(registry.state.archivedSessionIds, [])
 })
-await testAsync('sessionKnown 抛错时按"不存在"保守处理', async () => {
+test('sessionKnown 抛错时按"不存在"保守处理', async () => {
   const { registry } = mockRegistry(['ghost'])
   const r = await unarchiveSession({ registry, sessionKnown: () => { throw new Error('boom') } }, 'ghost')
   assert.equal(r.ok, false)
   assert.equal(r.reason, UNARCHIVE_ERROR.SESSION_GONE)
 })
-await testAsync('未提供 sessionKnown 时不做存在性判断（直接执行）', async () => {
+test('未提供 sessionKnown 时不做存在性判断（直接执行）', async () => {
   const { registry } = mockRegistry(['a'])
   const r = await unarchiveSession({ registry }, 'a')
   assert.equal(r.ok, true)
 })
-await testAsync('state 形状不对 → registry-unreadable', async () => {
+test('state 形状不对 → registry-unreadable', async () => {
   const r = await unarchiveSession({ registry: { state: {} } }, 'a')
   assert.equal(r.ok, false)
   assert.equal(r.reason, UNARCHIVE_ERROR.REGISTRY_UNREADABLE)
@@ -243,8 +216,7 @@ await testAsync('state 形状不对 → registry-unreadable', async () => {
 // `workspace/session-unarchiving` 并行事件（worktree 服务据此取消进行中的回收）。
 // 本插件曾经自己实现 setState 绕过它 —— 那是当年"公开面没有 unarchive 入口"的
 // 遗留做法，现已改为原生优先。
-console.log('\n[原生入口优先] registry.unarchiveSession()')
-{
+test("[原生入口优先] registry.unarchiveSession()", async (t) => {
   /** 造一个带原生入口的 registry；记录各路径是否被调用。 */
   const nativeRegistry = (ids, { throws = false } = {}) => {
     const calls = { native: [], setState: 0, enqueue: 0 }
@@ -265,14 +237,14 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     return reg
   }
 
-  test('hasNativeUnarchive 形状判定', () => {
+  await t.test('hasNativeUnarchive 形状判定', () => {
     assert.equal(hasNativeUnarchive({ unarchiveSession() {} }), true)
     assert.equal(hasNativeUnarchive({}), false)
     assert.equal(hasNativeUnarchive(undefined), false)
     assert.equal(hasNativeUnarchive(null), false)
   })
 
-  await testAsync('★ 有原生入口时优先调用它，且不再自己 setState', async () => {
+  await t.test('★ 有原生入口时优先调用它，且不再自己 setState', async () => {
     const reg = nativeRegistry(['a', 'b'])
     const r = await unarchiveSession({ registry: reg }, 'a')
     assert.equal(r.ok, true)
@@ -284,7 +256,7 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     assert.equal(r.persistedVia, 'registry.unarchiveSession')
   })
 
-  test('原生路径同样幂等：不在集合里就不调用', async () => {
+  await t.test('原生路径同样幂等：不在集合里就不调用', async () => {
     const reg = nativeRegistry(['b'])
     return unarchiveSession({ registry: reg }, 'a').then((r) => {
       assert.equal(r.ok, true)
@@ -293,7 +265,7 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     })
   })
 
-  await testAsync('★ 陈旧守卫在原生路径同样生效（默认不清除）', async () => {
+  await t.test('★ 陈旧守卫在原生路径同样生效（默认不清除）', async () => {
     // 守卫只在提供 sessionKnown 探针时生效（与回退路径一致）
     const reg = nativeRegistry(['gone'])
     const r = await unarchiveSession({ registry: reg, sessionKnown: () => false }, 'gone', {})
@@ -301,14 +273,14 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     assert.equal(r.reason, UNARCHIVE_ERROR.SESSION_GONE)
     assert.deepEqual(reg.calls.native, [], '被守卫拦下时不得写入')
   })
-  await testAsync('探针抛错按"不存在"处理（保守）', async () => {
+  await t.test('探针抛错按"不存在"处理（保守）', async () => {
     const reg = nativeRegistry(['gone'])
     const r = await unarchiveSession({ registry: reg, sessionKnown: () => { throw new Error('probe') } }, 'gone', {})
     assert.equal(r.ok, false)
     assert.equal(r.reason, UNARCHIVE_ERROR.SESSION_GONE)
   })
 
-  await testAsync('allowStale=true 时放行', async () => {
+  await t.test('allowStale=true 时放行', async () => {
     const reg = nativeRegistry(['gone'])
     const r = await unarchiveSession({ registry: reg }, 'gone', { allowStale: true })
     assert.equal(r.ok, true)
@@ -316,14 +288,14 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     assert.deepEqual(reg.calls.native, ['gone'])
   })
 
-  await testAsync('sessionKnown 返回 true 时放行', async () => {
+  await t.test('sessionKnown 返回 true 时放行', async () => {
     const reg = nativeRegistry(['alive'])
     const r = await unarchiveSession({ registry: reg, sessionKnown: () => true }, 'alive', {})
     assert.equal(r.ok, true)
     assert.equal(r.changed, true)
   })
 
-  await testAsync('原生抛错 → persist-failed，不伪装成功', async () => {
+  await t.test('原生抛错 → persist-failed，不伪装成功', async () => {
     const reg = nativeRegistry(['a'], { throws: true })
     const r = await unarchiveSession({ registry: reg }, 'a')
     assert.equal(r.ok, false)
@@ -331,7 +303,7 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     assert.match(r.detail, /native boom/)
   })
 
-  await testAsync('原生入口缺席 → 回退自实现（向后兼容）', async () => {
+  await t.test('原生入口缺席 → 回退自实现（向后兼容）', async () => {
     const reg = {
       state: { archivedSessionIds: ['a', 'b'] },
       setStateCalls: 0,
@@ -344,7 +316,4 @@ console.log('\n[原生入口优先] registry.unarchiveSession()')
     assert.equal(reg.setStateCalls, 1, '回退路径应走 setState')
     assert.equal(r.persistedVia, 'registry.enqueueOperation+setState')
   })
-}
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)
+})
