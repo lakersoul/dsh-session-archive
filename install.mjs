@@ -48,6 +48,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -72,7 +73,7 @@ const profileFlag = argv.indexOf('--profile')
 const PROFILE = resolve(
   profileFlag >= 0 && argv[profileFlag + 1] !== undefined
     ? argv[profileFlag + 1]
-    : join(process.env.HOME ?? process.env.USERPROFILE ?? '.', '.dsh', 'profiles', 'web'),
+    : join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'profiles', 'web'),
 )
 const MANIFEST = join(PROFILE, 'package.json')
 const PATCH = join(PROFILE, 'cordis.patch.yml')
@@ -294,7 +295,7 @@ if (existsSync(PATCH) || wantManual) {
 if (wantLink) {
   if (linkState === 'absent') mkdirSync(dirname(LINK), { recursive: true })
   if (linkState === 'other') rmSync(LINK, { force: true })
-  if (linkState !== 'ok') symlinkSync(PKG_DIR, LINK)
+  if (linkState !== 'ok') symlinkSync(PKG_DIR, LINK, process.platform === 'win32' ? 'junction' : 'dir')
 } else if (linkState === 'ok' || linkState === 'other') {
   rmSync(LINK, { force: true })
 }
