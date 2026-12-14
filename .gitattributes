@@ -1,0 +1,11 @@
+# Enforce LF line endings across platforms (Windows / WSL / macOS / Linux)
+* text=auto eol=lf
+
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.svg text eol=lf
+LICENSE text eol=lf

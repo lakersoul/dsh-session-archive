@@ -1,19 +1,25 @@
 # dependencies
 node_modules/
 
-# install.mjs / cordis.patch.yml 的备份（<file>.bak-dsh-session-archive-<时间戳>）
+# install.mjs / cordis.patch.yml backups (<file>.bak-dsh-session-archive-<timestamp>)
 *.bak-*
 *.bak
 
-# 测试与覆盖率产物
+# test & coverage outputs
 coverage/
 .nyc_output/
 
-# 市场中转/自指符号链接：本包目录里曾出现过一个指向自身的链接
-# （`dsh-session-archive -> <本目录>`），会让递归工具陷入循环，务必不要提交
+# self-referential symlink guard (prevent recursive tools from looping)
 dsh-session-archive
 
-# 编辑器 / 操作系统
+# local-only agent instructions & developer notes (never commit)
+AGENTS.local.md
+CLAUDE.local.md
+*.local.md
+.env
+.env.*
+
+# editors / OS
 .DS_Store
 Thumbs.db
 *.log
