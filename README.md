@@ -2,8 +2,8 @@
 
 DSH Web 插件：**会话归档管理** —— 恢复已归档会话、把会话删除到**可恢复的回收站**、以及手动管理该回收站。
 
-> 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.2.2-rc.5` 上验证，
-> 12 套 / 374 项断言 + 真实运行时 e2e 40 项全部通过。
+> 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.3.0-rc.1` 上验证，
+> 13 套单元与回归测试 + 真实运行时 e2e 40 项全部通过。
 
 [English](./README_EN.md) · **中文**
 
@@ -112,7 +112,7 @@ patches/dsh-session-archive/
 │   ├── trash.js              # 回收站纯逻辑（容量/元数据/身份校验）
 │   ├── trash-io.js           # 回收站文件操作（逐文件 rename + 反向回滚）
 │   └── client.js             # 客户端：settings.section 页面
-└── test/                     # 12 套 + e2e（详见「测试」）
+└── test/                     # 13 套 + e2e（详见「测试」）
 ```
 
 ## 开发阶段
@@ -164,6 +164,7 @@ patches/dsh-session-archive/
 
 - 会话工件必须是**规范布局** `session.v<N>.jsonl[.zstd]`。旧扁平布局 `session.jsonl.zstd`
   会被宿主自己的后端拒绝（`legacyLayout`），本插件同样不处理。
+- **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在且目标会话仍由 `agents` 持有（含空闲态），会在任何磁盘操作前拒绝删除；结束任务并重启 DSH 后可按冷会话处理。
 - 归档会话的**标题**通过日志回填取得：实时会话走 `sessionTitle`（零开销），
   冷会话走 `sessionQuery.observeSession()`（宿主按 revision 缓存）。
   为控制开销，**每次列表最多回填 24 个**冷会话，其余等下次调用补齐；
@@ -216,11 +217,11 @@ node install.mjs               # 正规 bundle 通道（自动备份）
 node install.mjs --remove      # 卸载
 ```
 
-安装后需**重启 DSH**（bundles 在启动时读取）。
+安装后需**重启 DSH**（bundles 在启动时读取）。默认目标为 `${DSH_HOME:-~/.dsh}/profiles/web`（可用 `--profile <目录>` 覆盖；Windows 下自动使用目录联接 junction，POSIX 下使用符号链接）。
 
 ## 版本适配
 
-**已在 DSH 0.2.2-rc.5 上完整验证**（此前 0.2.0-rc.2 / 0.1.7-rc.2 / 0.1.5-rc.2 亦验证过）。
+**已在 DSH 0.3.0-rc.1 上完整验证**（此前 0.2.2-rc.5 / 0.2.0-rc.2 / 0.1.7-rc.2 / 0.1.5-rc.2 亦验证过）。
 
 依赖的宿主内部接口（均已逐个核对存在且形状未变）：
 
@@ -255,7 +256,7 @@ node install.mjs --remove      # 卸载
 ## 测试
 
 ```bash
-node test/run.mjs        # 12 套 / 374 项断言（快，无外部依赖）
+node test/run.mjs        # 13 套单元与回归测试（快，无外部依赖）
 npm run coverage         # 覆盖率报告（V8 精确覆盖）
 npm run e2e              # 真实 DSH 运行时端到端（40 项，起隔离实例，约 1–2 分钟）
 ```

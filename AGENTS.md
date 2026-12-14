@@ -1,0 +1,29 @@
+# dsh-session-archive
+
+无构建纯 JS 的 DSH Web 插件（宿主 `lib/index.js` 提供 `/api` 路由，客户端 `lib/client.js` 注册设置页「已归档 / 回收站」），负责会话取消归档、软删除至可恢复回收站、恢复/彻底清除与孤立会话修复。
+
+> 若工作区根目录存在未跟踪的 `AGENTS.local.md`，本地维护会话请一并读取。
+
+## 硬约束
+
+- **绝不 `disabled` 任何原生行**：只消费原生服务，不替换 `workspace` / `session-projection-cache` / `ui-workspace`（`install.mjs` 每次写入前都会校验，违反即非零退出）。
+- **不自带更新器、不 DOM 注入**：客户端只注册官方 `settings.section` 座位。
+- **删除前必须 `stat` 复核**：目录名须等于 `encodeSegment(id)`、非符号链接、且含规范代际日志；任一不符即拒绝删除（`identity-mismatch`）。
+- **绝不静默丢弃回收站条目**：容量/期限超限只提示并拒绝，必须由人显式清理。
+- **回收站必须在 `sessions/` 之外**：宿主扫描器不过滤点目录且对重复 session id 抛错。
+
+## 关键实现红线
+
+- **不要声明 `dsh.engines.dsh`**：node-semver 静态区间无法跨元组匹配 rc 版本（原因见 `README.md`）。
+- **不能修改会话副本 id**：id 内嵌在日志头里，改名会让 `persistence.open` 判为损坏。
+- **删除时不要清投影缓存**：缓存行存着 `title`，清掉会导致侧边栏标题退化。
+- **运行态与所有权保护**：DSH 0.3 下若 `sessionData` 存在且 `agents` 仍持有会话（含空闲态），必须在磁盘操作前拒绝删除；传统路径下 `live` ≠ `running`，仅真正运行中拒绝。
+- **删除/恢复必须对称**：删除需 `detachSession` + 触发 `api-session/removed`；恢复需 `attachSession` + 客户端 `sessions.refresh()`。
+- **测试隔离与清理**：测试绝不扫描使用者真实 `~/.dsh/sessions`（磁盘/e2e 测试须显式传入合成目录环境变量）；清理临时目录须使用同步 `rmSync`。
+
+## 开发与验证
+
+- **语法与单测**：`npm run check`、`npm test`（13 套单元与回归测试）。
+- **端到端验证**：`npm run e2e`（需通过 `SA_SAMPLE_SESSIONS` 传入合成样本目录，起隔离 web 实例）。
+- **改动生效**：改宿主 `lib/*.js` 需重启 DSH；改 `lib/client.js` 需硬刷新页面。
+- **DSH 升级适配**：按 `README.md`「版本适配」接口表逐项核对宿主源码，再跑 `npm run e2e` 验证整条链路。

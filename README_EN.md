@@ -2,8 +2,8 @@
 
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
-> Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.2.2-rc.5`;
-> 12 suites / 374 assertions plus a 40-check real-runtime e2e all pass.
+> Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.3.0-rc.1`;
+> 13 unit/regression suites plus a 40-check real-runtime e2e all pass.
 
 **English** · [中文](./README.md)
 
@@ -111,7 +111,7 @@ patches/dsh-session-archive/
 │   ├── trash.js              # trash pure logic (capacity / metadata / identity checks)
 │   ├── trash-io.js           # trash file operations (per-file rename + reverse rollback)
 │   └── client.js             # client: the settings.section page
-└── test/                     # 12 suites + e2e (see "Tests")
+└── test/                     # 13 suites + e2e (see "Tests")
 ```
 
 ## Development phases
@@ -160,6 +160,8 @@ patches/dsh-session-archive/
 
 - Session artifacts must use the **canonical layout** `session.v<N>.jsonl[.zstd]`. The legacy flat layout `session.jsonl.zstd`
   is rejected by the host's own backend (`legacyLayout`), and this plugin does not handle it either.
+- **DSH 0.3 agent-owned sessions**: when `sessionData` is present and a session is still held by `agents` (including idle handles),
+  deletion is refused before any filesystem operation; finish the task and restart DSH to delete it as a cold session.
 - Archived session **titles** come from log backfill: live sessions use `sessionTitle` (zero cost), cold sessions use
   `sessionQuery.observeSession()` (the host caches by revision). To bound the cost, **at most 24 cold sessions are
   backfilled per list call**; the rest fill in on later calls, and the UI falls back to the sessionId when a title is unavailable.
@@ -211,11 +213,11 @@ node install.mjs               # the regular bundle channel (automatic backups)
 node install.mjs --remove      # uninstall
 ```
 
-**Restart DSH** afterwards (bundles are read at startup).
+**Restart DSH** afterwards (bundles are read at startup). Defaults to `${DSH_HOME:-~/.dsh}/profiles/web` (override with `--profile <dir>`; uses directory junctions on Windows and symlinks on POSIX).
 
 ## Version compatibility
 
-**Fully verified on DSH 0.2.2-rc.5** (previously 0.2.0-rc.2 / 0.1.7-rc.2 / 0.1.5-rc.2).
+**Fully verified on DSH 0.3.0-rc.1** (previously 0.2.2-rc.5 / 0.2.0-rc.2 / 0.1.7-rc.2 / 0.1.5-rc.2).
 
 Host interfaces depended on (each was checked to exist with an unchanged shape):
 
@@ -250,7 +252,7 @@ versions are recorded in the table above instead.
 ## Tests
 
 ```bash
-node test/run.mjs        # 12 suites / 374 assertions (fast, no external dependencies)
+node test/run.mjs        # 13 unit & regression suites (fast, no external dependencies)
 npm run coverage         # coverage report (exact V8 coverage)
 npm run e2e              # real DSH runtime end-to-end (40 checks, isolated instance, ~1–2 min)
 ```
