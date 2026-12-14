@@ -248,18 +248,28 @@ Host interfaces depended on (each was checked to exist with an unchanged shape):
 | client `ctx.get('sessions').refresh()` | Re-list core sessions after a restore |
 | client slot `settings.section` | Render the settings page |
 
-### Why there is no `dsh.engines.dsh`
+### DSH version requirement (`engines.dsh`)
 
-An early version declared `dsh.engines.dsh: ">=0.1.5-rc.1"`. **That was wrong:**
+The top-level `engines` in `package.json` declares both:
 
-- Under node-semver rules, a prerelease version satisfies a range only when the range contains a prerelease comparator with the
-  **same `major.minor.patch` tuple**. So `>=0.1.5-rc.1` does **not** match `0.1.7-rc.2`, and `*` and `>=0.1.5` exclude every
-  prerelease as well. **No static range can express "any rc".**
-- A full recursive check confirmed that **nothing in DSH 0.1.7-rc.2 reads `dsh.engines`**, and official packages
-  (`dsh-base` / `dsh-web-app` and friends) do not declare it either.
+```json
+"engines": {
+  "node": ">=20",
+  "dsh": ">=0.1.5-rc.2 <0.4.0-0"
+}
+```
 
-It was therefore removed (`dsh` keeps only the `bundle` and `client` fields the host actually reads), and the verified
-versions are recorded in the table above instead.
+- DSH 0.3.0-rc.1's app-boot reads **top-level** `engines.dsh` before installation, profile startup,
+  and recomposition (not an `engines` object inside `dsh`; `dsh` keeps only `bundle` and `client`).
+  When present, this range alone decides compatibility and DSH peer dependencies are ignored;
+  empty or invalid ranges are incompatible.
+- DSH evaluates it with `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`,
+  so prerelease versions participate. The earlier claim that no static range could express
+  "any rc" applied to node-semver without `includePrerelease` and is no longer true for this check.
+- The lower bound is the oldest verified version, `0.1.5-rc.2`; `<0.4.0-0` blocks 0.4 and its
+  prereleases until that series is validated. Extend the range after validating a new DSH series.
+- `engines.node` is this package's own Node floor (`>=20`); DSH 0.3.0-rc.1 itself requires
+  `^24.22.3 || >=26.13.1`, and the DSH requirement governs actual execution.
 
 ## Tests
 

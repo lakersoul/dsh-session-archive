@@ -14,7 +14,7 @@
 
 ## 关键实现红线
 
-- **不要声明 `dsh.engines.dsh`**：node-semver 静态区间无法跨元组匹配 rc 版本（原因见 `README.md`）。
+- **DSH 版本范围写在顶层 `engines.dsh`**（不是 `dsh.engines`）：当前 `>=0.1.5-rc.2 <0.4.0-0`；DSH 0.3 用 `includePrerelease: true` 判断，扩展前先验证对应 DSH 系列（见 `README.md`）。
 - **不能修改会话副本 id**：id 内嵌在日志头里，改名会让 `persistence.open` 判为损坏。
 - **移入回收站时不要清投影缓存**：缓存行存着 `title`，清掉会导致恢复后的侧边栏标题退化；只有永久清除（purge）才按 id 清理对应缓存。缓存残留清理必须是显式 sessionIds、调用前重新核验仍为孤儿（无持久化正文、无 live、不在回收站），只删 `session_projcache.sessions` 表项。
 - **运行态与所有权保护**：DSH 0.3 下若 `sessionData` 存在，删除前须先确认所有权：`agents` 不可读/读取失败时 fail-closed（`session-ownership-unknown`，503）；`agents` 仍持有会话（含空闲态）时拒绝（`session-agent-owned`，409）；两者都必须在磁盘操作前拒绝。传统路径下 `live` ≠ `running`，仅真正运行中拒绝（`session-running`），但读取 `agents` 状态失败同样 fail-closed。

@@ -245,18 +245,27 @@ node install.mjs --remove      # 卸载
 | 客户端 `ctx.get('sessions').refresh()` | 恢复后重列核心会话列表 |
 | 客户端座位 `settings.section` | 设置页渲染 |
 
-### 为什么不声明 `dsh.engines.dsh`
+### DSH 版本约束（`engines.dsh`）
 
-早期版本声明过 `dsh.engines.dsh: ">=0.1.5-rc.1"`，**这是错的**：
+`package.json` 在顶层 `engines` 里同时声明：
 
-- node-semver 规则规定，带预发布的版本只有在区间里存在**同一 `major.minor.patch` 元组**的
-  预发布比较器时才算满足。因此 `>=0.1.5-rc.1` **不匹配** `0.1.7-rc.2`；
-  而 `*` 与 `>=0.1.5` 也同样排除一切预发布。**没有任何静态区间能表达"任意 rc"**。
-- 全递归核对确认：DSH 0.1.7-rc.2 中**没有任何代码读取 `dsh.engines`**，
-  官方包（`dsh-base` / `dsh-web-app` 等）也都不声明它。
+```json
+"engines": {
+  "node": ">=20",
+  "dsh": ">=0.1.5-rc.2 <0.4.0-0"
+}
+```
 
-因此改为不声明（`dsh` 下只保留宿主真正读取的 `bundle` 与 `client`），
-并在本表记录实际验证过的版本。
+- DSH 0.3.0-rc.1 的 app-boot 在安装、profile 启动与重新组合前读取**顶层** `engines.dsh`
+  （不是 `dsh` 对象里的 `engines`；`dsh` 下仍只保留 `bundle` 与 `client`）。存在该字段时，
+  它单独决定兼容性，忽略 `peerDependencies` 中的 DSH 包约束；无效或空范围会被拒绝。
+- DSH 用 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })` 判定，
+  预发布版本参与范围匹配。早期“没有静态区间能表达任意 rc”的结论针对的是未启用
+  `includePrerelease` 的 node-semver，不再适用于 DSH 的兼容性检查路径。
+- 范围下界是可验证的最旧版本 `0.1.5-rc.2`，上界 `<0.4.0-0` 把尚未验证的 0.4 及
+  其预发布全部挡住。以后验证新的 DSH 系列后再扩展范围。
+- `engines.node` 是本包自身的 Node 下限（`>=20`）；DSH 0.3.0-rc.1 自身要求
+  `^24.22.3 || >=26.13.1`，实际运行以 DSH 的 Node 要求为准。
 
 ## 测试
 

@@ -110,8 +110,8 @@ test("[2] ★ 若 patch 层禁用了原生行，dump-config 能反映出该事�
 })
 
 // ── 清单契约（DSH 实际读取的字段）────────────────────────────────────────
-// 依据：dsh 0.1.7-rc.2 的 dsh-client-modules 只读取 dsh.client.{platform,inject,external,immediately}，
-// dsh-app-boot 只读取 dsh.bundle.patch；全仓无人读取 dsh.engines（已全递归核对）。
+// 依据：dsh 0.3.0-rc.1 的 dsh-client-modules 只读取 dsh.client.{platform,inject,external,immediately}，
+// dsh-app-boot 读取 dsh.bundle.patch 与顶层 engines.dsh。
 test("[清单契约] 只声明宿主真正会读取的字段", async (t) => {
   const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8'))
 
@@ -126,13 +126,11 @@ test("[清单契约] 只声明宿主真正会读取的字段", async (t) => {
     assert.ok(pkg.dsh.client.inject.every((x) => typeof x === 'string'))
   })
 
-  await t.test('★ 不声明 dsh.engines（静态 semver 区间无法匹配跨元组的 rc 版本）', () => {
-    // node-semver 规则：带预发布的版本，只有当区间里存在**同一 major.minor.patch**
-    // 的预发布比较器时才算满足。所以 ">=0.1.5-rc.1" 不匹配 "0.1.7-rc.2"，
-    // 连 "*" 与 ">=0.1.5" 也同样排除一切预发布。
-    // 而 0.1.7-rc.2 全仓无任何代码读取 dsh.engines —— 声明它只会误导。
-    assert.equal(pkg.dsh.engines, undefined,
-      '不应声明 dsh.engines：没有任何区间能正确表达"任意 rc"，且宿主不读取该字段')
+  await t.test('★ 顶层 engines.dsh 覆盖已验证的 DSH 范围', () => {
+    // DSH 0.3 的 app-boot 读取顶层 engines.dsh，并用 includePrerelease: true 判定；
+    // 它不是 dsh 对象里的 engines。下界取自 README 的已验证版本，上界封住未验证的 0.4。
+    assert.equal(pkg.engines?.dsh, '>=0.1.5-rc.2 <0.4.0-0')
+    assert.equal(pkg.dsh.engines, undefined, 'engines.dsh 必须在顶层，不是 dsh.engines')
   })
 
   await t.test('dsh 下没有未知的多余字段', () => {
