@@ -2,8 +2,8 @@
 
 DSH Web 插件：**会话归档管理** —— 恢复已归档会话、把会话删除到**可恢复的回收站**、以及手动管理该回收站。
 
-> 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.3.0-rc.1` 上验证，
-> 13 套单元与回归测试（其中真实磁盘交叉验证需显式提供合成目录，见「测试」）及真实运行时 e2e 40 项通过。
+> 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.3.0-rc.1` 上验证；
+> 13 套测试（12 套自包含单元/回归 + 1 套宿主组装）及真实运行时 e2e 43 项通过。
 
 [English](./README_EN.md) · **中文**
 
@@ -112,7 +112,7 @@ patches/dsh-session-archive/
 │   ├── trash.js              # 回收站纯逻辑（容量/元数据/身份校验）
 │   ├── trash-io.js           # 回收站文件操作（逐文件 rename + 反向回滚）
 │   └── client.js             # 客户端：settings.section 页面
-└── test/                     # 13 套 + e2e（详见「测试」）
+└── test/                     # 单元/宿主套件 + e2e（详见「测试」）
 ```
 
 ## 开发阶段
@@ -256,24 +256,22 @@ node install.mjs --remove      # 卸载
 ## 测试
 
 ```bash
-node test/run.mjs        # 13 套单元与回归测试（分别统计通过 / 跳过 / 失败）
-npm run test:strict      # 同上，但任何跳过都按失败处理
-npm run coverage         # 覆盖率报告（V8 精确覆盖）
-npm run e2e              # 真实 DSH 运行时端到端（40 项，起隔离实例，约 1–2 分钟）
+npm test                 # 12 套自包含单元/回归测试（不需要安装 DSH）
+npm run test:host        # 1 套宿主组装测试（需要已安装 DSH，隔离 DSH_HOME）
+npm run test:all         # unit + host（不含 e2e）
+npm run coverage         # 单元层覆盖率（V8 精确覆盖）
+npm run e2e              # 真实 DSH 运行时端到端（43 项，起隔离实例，约 1–2 分钟）
 ```
 
-`node test/run.mjs` 会分别报告通过、跳过和失败的套件数。其中 `paths.disk.test.mjs` 需要对照磁盘上的会话目录，未提供 `DSH_TEST_SESSIONS_ROOT` 时会显式跳过（退出码 77），不再算作通过；本地开发默认允许跳过，发布前或 CI 建议使用 `npm run test:strict` 要求 13 套全部实际执行。
-`paths.disk.test.mjs` 只在夹具中恰好存在 `knownMapping` 列出的目录时，才会额外验证 `projectKey`/`sessionDir` 拼装；未命中时会在输出中明确报告，不会静默略过。
+默认的 `npm test` 只运行不依赖本机 DSH 安装的套件，不需要会话夹具环境变量。`npm run test:host` 需要本机已安装 DSH：它会在临时 `DSH_HOME` 中用真实加载器装配插件；`DSH_BIN` 未设置时按 PATH 或默认路径查找。
+`npm run e2e` 还会启动真实 web 实例，因此独立于上面两层。它在隔离 `DSH_HOME` 中通过测试 harness 创建自己的会话，不读取外部会话样本；但也需要本机 DSH 和可用 profile 的 `node_modules`，不会改动真实 profile 或运行中的实例。
 
-`npm run e2e` 会在临时 `DSH_HOME` 中启动一个真实 web 实例，因此**不放进默认套件**。
-它不改动真实 profile，也不碰运行中的实例。
+部分单元套件已迁移到 Node 内置测试运行器（`node:test`）；目前仍由 `test/run.mjs` 统一入口启动，迁移可按文件渐进。
 
 测试环境变量：
 
 | 变量 | 用于 | 说明 |
 |---|---|---|
-| `DSH_TEST_SESSIONS_ROOT` | `paths.disk.test.mjs` | 合成或只读的会话根目录；不设置则该套件显式跳过。只读取目录名与日志文件名，不修改夹具。 |
-| `SA_SAMPLE_SESSIONS` | `npm run e2e` | 合成会话根目录；e2e 会从中挑选一个符合规范布局的会话，复制到隔离的 `DSH_HOME`。必须设置，不会扫描真实用户目录。 |
 | `DSH_BIN` | `composition.test.mjs` / e2e | 可选的 DSH CLI 入口。Windows 建议指向 DSH 安装包的 `lib/bin.js`；未设置时按 PATH 查找，composition 测试在 Windows 上会用 shell 解析 `dsh`。 |
 | `SA_REAL_PROFILE` | e2e | 可选，用于取其 `node_modules` 的真实 web profile；默认 `~/.dsh/profiles/web`。 |
 | `SA_E2E_PORT` | e2e | 可选，隔离实例使用的端口；默认 `4092`。 |

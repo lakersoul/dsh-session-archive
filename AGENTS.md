@@ -19,12 +19,13 @@
 - **删除时不要清投影缓存**：缓存行存着 `title`，清掉会导致侧边栏标题退化。
 - **运行态与所有权保护**：DSH 0.3 下若 `sessionData` 存在且 `agents` 仍持有会话（含空闲态），必须在磁盘操作前拒绝删除；传统路径下 `live` ≠ `running`，仅真正运行中拒绝。
 - **删除/恢复必须对称**：删除需 `detachSession` + 触发 `api-session/removed`；恢复需 `attachSession` + 客户端 `sessions.refresh()`。
-- **测试隔离与清理**：测试绝不扫描使用者真实 `~/.dsh/sessions`（磁盘/e2e 测试须显式传入合成目录环境变量）；清理临时目录须使用同步 `rmSync`。
+- **测试隔离与清理**：测试绝不扫描使用者真实 `~/.dsh/sessions`；路径/磁盘测试自建临时夹具，e2e 通过 harness 在隔离 `DSH_HOME` 中创建会话；清理临时目录须使用同步 `rmSync`。
 
 ## 开发与验证
 
-- **语法与单测**：`npm run check`、`npm test`（13 套；未设置 `DSH_TEST_SESSIONS_ROOT` 时 `paths.disk.test.mjs` 显式跳过，不计为通过；`npm run test:strict` 不允许跳过）。
-- **端到端验证**：`npm run e2e`（需通过 `SA_SAMPLE_SESSIONS` 传入合成样本目录；e2e 需要已安装的 DSH，可用 `DSH_BIN` 指定 CLI；起隔离 web 实例）。
+- **语法与单测**：`npm run check`、`npm test`（12 套自包含单元/回归测试，不需要安装 DSH）。
+- **宿主组装**：`npm run test:host`（1 套，需要已安装 DSH；在临时 `DSH_HOME` 中用真实加载器装配）。
+- **端到端验证**：`npm run e2e`（自行在隔离 `DSH_HOME` 中创建合成会话；需要已安装 DSH，可用 `DSH_BIN` 指定 CLI）。
 - **测试环境**：变量与夹具说明见 `README.md`「测试」。
 - **改动生效**：改宿主 `lib/*.js` 需重启 DSH；改 `lib/client.js` 需硬刷新页面。
 - **DSH 升级适配**：按 `README.md`「版本适配」接口表逐项核对宿主源码，再跑 `npm run e2e` 验证整条链路。

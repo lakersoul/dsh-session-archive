@@ -1,13 +1,15 @@
 /**
  * 测试专用插件（e2e harness）——**只用于端到端验证**，不属于产品代码。
  *
- * 它做两件事：
+ * 它做三件事：
  *  1. 把本进程的认证入口 URL（含 launch token）写到文件，让测试端能像浏览器那样
  *     「用 token 换 cookie」，从而真正调用 /api 路由。launch token 只存在于进程内存
  *     （`processLaunchToken`），不落盘也不打印，没有它就只能收到 401。
  *  2. 提供一条测试路由，把某个**冷会话变成 live**（打开态）并归档它 ——
  *     这样 e2e 才能覆盖「打开过的归档会话被删除」这条真实路径
  *     （走 `detachEntered`，而你日常用的就是这条）。
+ *  3. 提供一条测试路由，在隔离 DSH_HOME 中通过真实 `sessionData` 创建并物化一个空会话，
+ *     让 e2e 自己拥有夹具，不再读取外部的会话样本目录。
  *
  * 只使用**服务方法**（`sessions.prepare/enter/announce`），不 import 任何宿主包 ——
  * 插件在 profile 之外时 `@deepseek-ai/dsh-*` 无法从本包解析。
@@ -148,6 +150,38 @@ export function apply(ctx) {
         ? sessions.get(body?.sessionId) !== undefined
         : false
       return json(200, { ok: true, live })
+    })
+
+    register(`${API}.createSession`, async (request) => {
+      const body = await request.json().catch(() => undefined)
+      const sessionId = body?.sessionId
+      const cwd = body?.cwd
+      if (typeof sessionId !== 'string' || sessionId.length === 0
+          || typeof cwd !== 'string' || cwd.length === 0) {
+        return json(400, { error: 'bad-request' })
+      }
+      const sessionData = c.get('sessionData')
+      if (sessionData === undefined || typeof sessionData.create !== 'function') {
+        return json(503, { error: 'no-service' })
+      }
+      try {
+        // 空事件不会让持久化句柄物化日志文件；写入一条合法的初始事件作为合成夹具。
+        const seed = [{
+          type: 'permission/preset',
+          seq: 0,
+          time: Date.now(),
+          data: { preset: 'workspace-write' },
+        }]
+        const data = await sessionData.create(sessionId, { cwd }, { seed, inheritedEventCount: 0 })
+        try {
+          await data.flush()
+        } finally {
+          await data.close()
+        }
+        return json(200, { ok: true, sessionId, cwd })
+      } catch (error) {
+        return json(500, { error: 'harness-failed', detail: String(error?.message ?? error) })
+      }
     })
   })
 }

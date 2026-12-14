@@ -8,7 +8,7 @@
  *   1. 在临时 DSH_HOME 里建一个 probe profile，`node_modules` 用**逐包符号链接**
  *      指回真实 profile（避免复制 438M）；
  *   2. 用 `--no-open` 起一个真实 web 实例，端口另选（绝不碰 3080）；
- *   3. 调用本插件的 /api 路由，观察真实返回；
+ *   3. 通过 harness 在隔离 DSH_HOME 中创建合成会话，再调用本插件的 /api 路由；
  *   4. 结束后杀掉实例并清理。
  *
  * 全程不改动真实 profile 的配置，也不碰真实 ~/.dsh 的 storages。
@@ -17,7 +17,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -338,49 +339,31 @@ try {
 
   console.log('\n--- 启动日志片段 ---')
   console.log(serverOut.split('\n').filter((l) => l.includes(NAME)).slice(0, 8).join('\n') || '(无插件相关日志)')
-  // ── 完整往返：真实会话的 删除 → 回收站 → 恢复 ───────────────────────────
-  console.log('\n完整往返（真实会话目录，真实持久化根）：')
+  // ── 完整往返：隔离实例中自建会话的 删除 → 回收站 → 恢复 ───────────────────────────
+  console.log('\n完整往返（隔离实例中创建的会话，真实持久化根）：')
 
-  // 关键：**不能**伪造会话工件。后端按 zstd 解码 `session.v<N>.jsonl.zstd`，
-  // 塞一个普通 JSON 文件会导致 header 读不出 → 会话在持久化列表里不可见
-  // （这正是首次往返失败的原因：persisted:0、cwd 为 null、走了 _no-cwd）。
-  // 因此改为复制一个**真实的**规范会话工件进沙盒。
-  const { projectKey, parseGenerationLogFilename } = await import('../lib/paths.js')
+  // 夹具自给：不读取外部会话样本。e2e harness 通过真实 sessionData 在隔离 DSH_HOME
+  // 中创建并物化一个会话；随后验证宿主实际落盘目录与插件 paths.js 推导一致。
+  const { parseGenerationLogFilename, sessionDir } = await import('../lib/paths.js')
   const sandboxSessions = join(home, 'sessions')
+  const fixtureCwd = join(home, 'fixture-workspace')
+  mkdirSync(fixtureCwd, { recursive: true })
+  const RT_ID = `session-${randomUUID()}`
+  const created = await callPath('/api/saHarness.createSession', { sessionId: RT_ID, cwd: fixtureCwd })
+  check('★ harness 在隔离 DSH_HOME 中创建合成会话', created.status === 200 && created.body?.ok === true,
+    `status=${created.status} body=${JSON.stringify(created.body)}`)
+  if (created.status !== 200) throw new Error('failed to create session fixture')
 
-  const realRoot = process.env.SA_SAMPLE_SESSIONS
-  if (!realRoot) throw new Error('SA_SAMPLE_SESSIONS must identify synthetic fixture sessions; real user data is never scanned')
-  let picked = null
-  for (const projectName of readdirSync(realRoot)) {
-    const projectPath = join(realRoot, projectName)
-    let entries = []
-    try { entries = readdirSync(projectPath, { withFileTypes: true }) } catch { continue }
-    for (const e of entries) {
-      if (!e.isDirectory()) continue
-      const dir = join(projectPath, e.name)
-      let files = []
-      try { files = readdirSync(dir) } catch { continue }
-      const log = files.find((f) => parseGenerationLogFilename(f) !== null)
-      if (log === undefined) continue
-      const size = statSync(join(dir, log)).size
-      if (picked === null || size < picked.size) {
-        picked = { projectName, id: e.name, dir, log, size }
-      }
-    }
-  }
-  if (picked === null) {
-    check('找到可复制的真实会话工件', false, '真实 sessions 根下没有规范 artifact')
-    throw new Error('no canonical session artifact available')
-  }
-  console.log(`    使用真实工件：${picked.projectName}/${picked.id}（${picked.size} 字节，${picked.log}）`)
-
-  const RT_ID = picked.id
-  const rtDir = join(sandboxSessions, picked.projectName, RT_ID)
-  mkdirSync(rtDir, { recursive: true })
-  for (const f of readdirSync(picked.dir)) {
-    copyFileSync(join(picked.dir, f), join(rtDir, f))
-  }
-  const payloadBuf = readFileSync(join(rtDir, picked.log))
+  const rtDir = sessionDir(sandboxSessions, fixtureCwd, RT_ID)
+  check('★ 宿主创建的会话目录与插件路径推导一致', existsSync(rtDir), `expected=${rtDir}`)
+  const logFile = existsSync(rtDir)
+    ? (readdirSync(rtDir).find((f) => parseGenerationLogFilename(f) !== null) ?? null)
+    : null
+  const payloadBuf = logFile === null ? null : readFileSync(join(rtDir, logFile))
+  check('宿主会话包含规范的代际日志', logFile !== null && payloadBuf !== null && payloadBuf.length > 0,
+    `dir=${rtDir} log=${logFile}`)
+  if (logFile === null || payloadBuf === null) throw new Error('no canonical session log was created')
+  console.log(`    使用 harness 生成的会话：${RT_ID}（${payloadBuf.length} 字节，${logFile}）`)
 
   await refreshAuth() // 往返开始前重新认证，避免跨阶段 cookie 失效
   const listAfter = await callRoute('list')
@@ -408,7 +391,7 @@ try {
 
   let roundTripOk = false
   try {
-    roundTripOk = existsSync(rtDir) && Buffer.compare(readFileSync(join(rtDir, picked.log)), payloadBuf) === 0
+    roundTripOk = existsSync(rtDir) && Buffer.compare(readFileSync(join(rtDir, logFile)), payloadBuf) === 0
   } catch { roundTripOk = false }
   const bothSucceeded = del.status === 200 && restored.status === 200
   check('★ 内容逐字节一致（端到端零损坏）', roundTripOk && bothSucceeded,
@@ -428,7 +411,7 @@ try {
   // 改名会让 persistence.open 直接判为 corrupt。所以复用刚往返成功的同一个会话。
   console.log('\nlive 会话（打开态）的删除路径：')
 
-  const liveBuf = readFileSync(join(rtDir, picked.log))
+  const liveBuf = readFileSync(join(rtDir, logFile))
 
   const madeLive = await callPath('/api/saHarness.makeLive', { sessionId: RT_ID, archive: true })
   check('harness 把会话置为 live 并归档', madeLive.status === 200 && madeLive.body?.live === true,
@@ -462,7 +445,7 @@ try {
 
   let liveRoundTripOk = false
   try {
-    liveRoundTripOk = existsSync(rtDir) && Buffer.compare(readFileSync(join(rtDir, picked.log)), liveBuf) === 0
+    liveRoundTripOk = existsSync(rtDir) && Buffer.compare(readFileSync(join(rtDir, logFile)), liveBuf) === 0
   } catch { liveRoundTripOk = false }
   check('★ live 路径同样逐字节一致', liveRoundTripOk && delLive.status === 200 && liveRestore.status === 200,
     `存在=${existsSync(rtDir)} delete=${delLive.status} restore=${liveRestore.status}`)

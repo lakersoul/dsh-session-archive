@@ -3,7 +3,7 @@
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
 > Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.3.0-rc.1`;
-> 13 unit/regression suites (the real-disk cross-check requires an explicit synthetic directory; see "Tests") plus a 40-check real-runtime e2e pass.
+> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 43-check real-runtime e2e pass.
 
 **English** · [中文](./README.md)
 
@@ -111,7 +111,7 @@ patches/dsh-session-archive/
 │   ├── trash.js              # trash pure logic (capacity / metadata / identity checks)
 │   ├── trash-io.js           # trash file operations (per-file rename + reverse rollback)
 │   └── client.js             # client: the settings.section page
-└── test/                     # 13 suites + e2e (see "Tests")
+└── test/                     # unit/host suites + e2e (see "Tests")
 ```
 
 ## Development phases
@@ -252,24 +252,22 @@ versions are recorded in the table above instead.
 ## Tests
 
 ```bash
-node test/run.mjs        # 13 unit & regression suites (reports pass / skip / fail separately)
-npm run test:strict      # same, but any skipped suite counts as a failure
-npm run coverage         # coverage report (exact V8 coverage)
-npm run e2e              # real DSH runtime end-to-end (40 checks, isolated instance, ~1–2 min)
+npm test                 # 12 self-contained unit/regression suites (DSH installation not needed)
+npm run test:host        # 1 host assembly suite (needs an installed DSH, isolated DSH_HOME)
+npm run test:all         # unit + host (does not include e2e)
+npm run coverage         # unit-tier coverage (exact V8 coverage)
+npm run e2e              # real DSH runtime end-to-end (43 checks, isolated instance, ~1–2 min)
 ```
 
-`node test/run.mjs` reports passed, skipped, and failed suites separately. `paths.disk.test.mjs` cross-checks against a sessions directory on disk; if `DSH_TEST_SESSIONS_ROOT` is not provided it exits with the explicit skip code 77 and is no longer counted as a pass. Local development allows skips by default; use `npm run test:strict` (for example before a release or in CI) to require all 13 suites to actually run.
-`paths.disk.test.mjs` only performs the extra `projectKey`/`sessionDir` cross-checks when the fixture contains one of the directories listed in `knownMapping`; when none match, the output says so explicitly instead of silently skipping them.
+The default `npm test` runs only suites that do not need a local DSH installation and requires no session-fixture environment variables. `npm run test:host` needs an installed DSH: it assembles the plugin with the real loader in a temporary `DSH_HOME`; when `DSH_BIN` is unset, it resolves from PATH or the default path.
+`npm run e2e` additionally starts a real web instance, so it is separate from the two tiers above. It creates its own session inside the isolated `DSH_HOME` through the test harness and does not read external session samples; it still needs DSH and the `node_modules` of a usable profile, and it does not modify the real profile or a running instance.
 
-`npm run e2e` starts a real web instance in a temporary `DSH_HOME`, so it is **not part of the default suite**.
-It does not modify the real profile and never touches a running instance.
+Some unit suites have been migrated to Node's built-in test runner (`node:test`); `test/run.mjs` is still the single entry point, so migration can continue file by file.
 
 Test environment variables:
 
 | Variable | Used by | Description |
 |---|---|---|
-| `DSH_TEST_SESSIONS_ROOT` | `paths.disk.test.mjs` | Synthetic or read-only sessions root; without it this suite is explicitly skipped. It only reads directory names and log filenames and never modifies the fixture. |
-| `SA_SAMPLE_SESSIONS` | `npm run e2e` | Synthetic sessions root; e2e picks one canonical-layout session from it and copies it into the isolated `DSH_HOME`. Required; never scans real user directories. |
 | `DSH_BIN` | `composition.test.mjs` / e2e | Optional DSH CLI entrypoint. On Windows, point it at the `lib/bin.js` from the DSH package; otherwise it is resolved from PATH, and the composition test resolves `dsh` via the shell on Windows. |
 | `SA_REAL_PROFILE` | e2e | Optional real web profile whose `node_modules` is linked; defaults to `~/.dsh/profiles/web`. |
 | `SA_E2E_PORT` | e2e | Optional port for the isolated instance; defaults to `4092`. |
