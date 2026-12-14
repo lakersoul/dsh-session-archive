@@ -454,10 +454,14 @@ try {
   // ── 真实 Agent 持有的会话：删除必须被拒绝，释放 owner 后才允许删除 ─────
   console.log('\n真实 Agent 持有会话（DSH 0.3 所有权模型）：')
   const AGENT_ID = `session-${randomUUID()}`
-  const agentCreated = await callPath('/api/saHarness.createAgentSession', { sessionId: AGENT_ID, cwd: fixtureCwd })
+  const agentCreated = await callPath('/api/saHarness.createAgentSession', { sessionId: AGENT_ID, cwd: fixtureCwd, archive: true })
   check('harness 创建真实 Agent 持有的会话', agentCreated.status === 200 && agentCreated.body?.ok === true,
     `status=${agentCreated.status} body=${JSON.stringify(agentCreated.body)}`)
   const agentDir = sessionDir(sandboxSessions, fixtureCwd, AGENT_ID)
+  const agentList = await callRoute('list')
+  const agentItem = (agentList.body?.items ?? []).find((item) => item.sessionId === AGENT_ID)
+  check('★ list 为 Agent 持有的归档会话下发 agentOwned', agentItem?.agentOwned === true && agentItem?.running === false,
+    `item=${JSON.stringify(agentItem)}`)
   const refused = await callRoute('delete', { sessionId: AGENT_ID })
   check('★ idle Agent 持有会话删除被拒绝（409 session-agent-owned）',
     refused.status === 409 && refused.body?.error === 'session-agent-owned',
@@ -466,6 +470,10 @@ try {
   const released = await callPath('/api/saHarness.releaseAgent', { sessionId: AGENT_ID })
   check('harness 释放 Agent', released.status === 200 && released.body?.ok === true,
     `status=${released.status} body=${JSON.stringify(released.body)}`)
+  const releasedList = await callRoute('list')
+  const releasedItem = (releasedList.body?.items ?? []).find((item) => item.sessionId === AGENT_ID)
+  check('★ 释放 Agent 后 list 的 agentOwned 清除', releasedItem !== undefined && releasedItem?.agentOwned === false,
+    `item=${JSON.stringify(releasedItem)}`)
   const afterRelease = await callRoute('delete', { sessionId: AGENT_ID })
   check('释放 Agent 后可删除会话', afterRelease.status === 200,
     `status=${afterRelease.status} body=${JSON.stringify(afterRelease.body)?.slice(0, 300)}`)

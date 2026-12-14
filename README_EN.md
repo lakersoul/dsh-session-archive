@@ -3,7 +3,7 @@
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
 > Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.3.0-rc.1`;
-> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 49-check real-runtime e2e pass.
+> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 51-check real-runtime e2e pass.
 
 **English** · [中文](./README.md)
 
@@ -260,7 +260,7 @@ npm test                 # 12 self-contained unit/regression suites (DSH install
 npm run test:host        # 1 host assembly suite (needs an installed DSH, isolated DSH_HOME)
 npm run test:all         # unit + host (does not include e2e)
 npm run coverage         # unit-tier coverage (Node's built-in V8 coverage)
-npm run e2e              # real DSH runtime end-to-end (49 checks, isolated instance, ~1–2 min)
+npm run e2e              # real DSH runtime end-to-end (51 checks, isolated instance, ~1–2 min)
 ```
 
 The default `npm test` runs only suites that do not need a local DSH installation and requires no session-fixture environment variables. `npm run test:host` needs an installed DSH: it assembles the plugin with the real loader in a temporary `DSH_HOME`; when `DSH_BIN` is unset, it resolves from PATH or the default path.

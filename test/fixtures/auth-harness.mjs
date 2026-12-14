@@ -69,6 +69,18 @@ export function apply(ctx) {
       }
     }
 
+    const archiveSession = async (sessionId) => {
+      const registry = c.get('workspaceRegistry')
+      if (registry === undefined || typeof registry.enqueueOperation !== 'function') return
+      await registry.enqueueOperation(() => {
+        const ids = registry.state?.archivedSessionIds ?? []
+        if (!ids.includes(sessionId)) {
+          return registry.setState({ ...registry.state, archivedSessionIds: [...ids, sessionId] })
+        }
+        return undefined
+      })
+    }
+
     register(`${API}.makeLive`, async (request) => {
       const body = await request.json().catch(() => undefined)
       const sessionId = body?.sessionId
@@ -81,18 +93,7 @@ export function apply(ctx) {
 
       try {
         // 归档（可选）：直接写 workspaceRegistry，与真实删除路径同一权威源
-        if (body?.archive === true) {
-          const registry = c.get('workspaceRegistry')
-          if (registry !== undefined && typeof registry.enqueueOperation === 'function') {
-            await registry.enqueueOperation(() => {
-              const ids = registry.state?.archivedSessionIds ?? []
-              if (!ids.includes(sessionId)) {
-                return registry.setState({ ...registry.state, archivedSessionIds: [...ids, sessionId] })
-              }
-              return undefined
-            })
-          }
-        }
+        if (body?.archive === true) await archiveSession(sessionId)
 
         // 已 live 就不重复进入
         if (sessions.get(sessionId) !== undefined) return json(200, { ok: true, live: true, already: true })
@@ -206,6 +207,7 @@ export function apply(ctx) {
       try {
         const handle = await agents.create({ sessionId, meta: { cwd } })
         ownedAgents.set(sessionId, handle)
+        if (body?.archive === true) await archiveSession(sessionId)
         return json(200, { ok: true, sessionId, live: true })
       } catch (error) {
         return json(500, { error: 'harness-failed', detail: String(error?.message ?? error) })
