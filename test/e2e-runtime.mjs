@@ -16,12 +16,14 @@
  * 用法：node test/e2e-runtime.mjs
  */
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dshInvocation, readDshVersion } from './support/dsh.mjs'
+import { makeTempDir, removeTempDir } from './support/temp.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
@@ -43,7 +45,7 @@ const BUNDLES = [
 ]
 
 function buildIsolatedHome() {
-  const home = mkdtempSync(join(tmpdir(), 'sa-e2e-home-'))
+  const home = makeTempDir('sa-e2e-home-')
   const profileDir = join(home, 'profiles', 'web')
   const nm = join(profileDir, 'node_modules')
   mkdirSync(nm, { recursive: true })
@@ -98,11 +100,6 @@ function buildIsolatedHome() {
   ].join('\n'), 'utf8')
 
   return { home, profileDir, linked, authOut: join(home, 'auth-url.txt') }
-}
-
-function dshBin() {
-  const c = process.env.DSH_BIN || join(homedir(), '.local', 'bin', 'dsh')
-  return existsSync(c) ? c : 'dsh'
 }
 
 async function waitForServer(timeoutMs = 90_000) {
@@ -185,14 +182,16 @@ async function callRoute(endpoint, payload, options) {
 
 const { home, profileDir, linked, authOut } = buildIsolatedHome()
 console.log(`隔离 DSH_HOME: ${home}`)
+console.log(`DSH CLI 版本: ${readDshVersion() ?? 'unknown'}`)
 console.log(`逐包符号链接: ${linked} 个\n`)
 
 // 注意：`web` 子命令不接受父级 --profile 标志，父级参数必须写在子命令之前
 // `dsh web` 会报 "web takes none of parent --profile..."，故先把 profile 目录名保持为 web，
 // 或使用 `dsh web` 并让 DSH_HOME 指向沙盒（沙盒内 profile 名就叫 web）
-const bin = dshBin()
-const child = spawn(bin.endsWith('.js') ? process.execPath : bin, [...(bin.endsWith('.js') ? [bin] : []), 'web', '--no-open', '--port', String(PORT)], {
+const invocation = dshInvocation(['web', '--no-open', '--port', String(PORT)])
+const child = spawn(invocation.command, invocation.args, {
   windowsHide: true,
+  shell: invocation.shell,
   cwd: home,
   env: {
     ...process.env,
@@ -220,7 +219,7 @@ async function cleanup() {
   await new Promise((r) => setTimeout(r, 1200))
   try { child.kill('SIGKILL') } catch { /* ignore */ }
   await new Promise((r) => setTimeout(r, 300))
-  try { rmSync(home, { recursive: true, force: true }) } catch { /* ignore */ }
+  try { removeTempDir(home) } catch { /* ignore */ }
 }
 
 try {
@@ -451,6 +450,26 @@ try {
     `存在=${existsSync(rtDir)} delete=${delLive.status} restore=${liveRestore.status}`)
   check('恢复后重新挂回工作区记账', liveRestore.body?.reattached === true,
     `reattached=${liveRestore.body?.reattached} via=${liveRestore.body?.reattachVia}`)
+
+  // ── 真实 Agent 持有的会话：删除必须被拒绝，释放 owner 后才允许删除 ─────
+  console.log('\n真实 Agent 持有会话（DSH 0.3 所有权模型）：')
+  const AGENT_ID = `session-${randomUUID()}`
+  const agentCreated = await callPath('/api/saHarness.createAgentSession', { sessionId: AGENT_ID, cwd: fixtureCwd })
+  check('harness 创建真实 Agent 持有的会话', agentCreated.status === 200 && agentCreated.body?.ok === true,
+    `status=${agentCreated.status} body=${JSON.stringify(agentCreated.body)}`)
+  const agentDir = sessionDir(sandboxSessions, fixtureCwd, AGENT_ID)
+  const refused = await callRoute('delete', { sessionId: AGENT_ID })
+  check('★ idle Agent 持有会话删除被拒绝（409 session-agent-owned）',
+    refused.status === 409 && refused.body?.error === 'session-agent-owned',
+    `status=${refused.status} body=${JSON.stringify(refused.body)?.slice(0, 300)}`)
+  check('拒绝发生在磁盘操作前：会话目录仍在', existsSync(agentDir), `dir=${agentDir}`)
+  const released = await callPath('/api/saHarness.releaseAgent', { sessionId: AGENT_ID })
+  check('harness 释放 Agent', released.status === 200 && released.body?.ok === true,
+    `status=${released.status} body=${JSON.stringify(released.body)}`)
+  const afterRelease = await callRoute('delete', { sessionId: AGENT_ID })
+  check('释放 Agent 后可删除会话', afterRelease.status === 200,
+    `status=${afterRelease.status} body=${JSON.stringify(afterRelease.body)?.slice(0, 300)}`)
+  check('释放后删除确实移走目录', !existsSync(agentDir), `dir=${agentDir}`)
 
 } catch (error) {
   check('端到端流程未抛异常', false, String(error?.stack ?? error))

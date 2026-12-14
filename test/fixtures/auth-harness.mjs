@@ -29,6 +29,7 @@ function json(status, body) {
 }
 
 export function apply(ctx) {
+  const ownedAgents = new Map()
   const out = process.env.SA_HARNESS_OUT
   if (typeof out === 'string' && out.length > 0) {
     ctx.inject(['connection'], (c) => {
@@ -179,6 +180,41 @@ export function apply(ctx) {
           await data.close()
         }
         return json(200, { ok: true, sessionId, cwd })
+      } catch (error) {
+        return json(500, { error: 'harness-failed', detail: String(error?.message ?? error) })
+      }
+    })
+
+    register(`${API}.createAgentSession`, async (request) => {
+      const body = await request.json().catch(() => undefined)
+      const sessionId = body?.sessionId
+      const cwd = body?.cwd
+      if (typeof sessionId !== 'string' || sessionId.length === 0
+          || typeof cwd !== 'string' || cwd.length === 0) {
+        return json(400, { error: 'bad-request' })
+      }
+      const agents = c.get('agents')
+      if (agents === undefined || typeof agents.create !== 'function') {
+        return json(503, { error: 'no-service' })
+      }
+      try {
+        const handle = await agents.create({ sessionId, meta: { cwd } })
+        ownedAgents.set(sessionId, handle)
+        return json(200, { ok: true, sessionId, live: true })
+      } catch (error) {
+        return json(500, { error: 'harness-failed', detail: String(error?.message ?? error) })
+      }
+    })
+
+    register(`${API}.releaseAgent`, async (request) => {
+      const body = await request.json().catch(() => undefined)
+      const sessionId = body?.sessionId
+      const handle = ownedAgents.get(sessionId)
+      if (handle === undefined) return json(404, { error: 'not-found' })
+      ownedAgents.delete(sessionId)
+      try {
+        await handle.dispose()
+        return json(200, { ok: true })
       } catch (error) {
         return json(500, { error: 'harness-failed', detail: String(error?.message ?? error) })
       }
