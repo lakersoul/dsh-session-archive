@@ -4,7 +4,7 @@
  * 运行：node test/host.apply.test.mjs
  *
  * 验证点：
- *  1. 5 条路由都注册了正确的 path / methods，且都在官方 /api 前缀下；
+ *  1. 10 条路由都注册了正确的 path / methods，且都在官方 /api 前缀下；
  *  2. `list` 已实现（P1）：能组装真实响应；数据源不可读时 fail-loud（503）而非回空列表；
  *  3. 未实现的路由返回 501，不返回假成功；
  *  4. 每个注册都持有了 disposer，且 ctx.effect 的清理函数会逐个调用它们
@@ -44,10 +44,26 @@ const postJson = (path, payload) => new Request(`http://127.0.0.1${path}`, {
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(payload),
 })
+
+function installProjectionCacheTable(services, records) {
+  const rows = new Map(Object.entries(records))
+  const deleted = []
+  const table = {
+    keys() { return rows.keys() },
+    get(id) { return rows.get(id) },
+    async delete(id) {
+      deleted.push(id)
+      return rows.delete(id)
+    },
+  }
+  services.sessionProjectionCache = { table }
+  return { table, rows, deleted }
+}
+
 test("[1] 路由注册", async (t) => {
   const { ctx, registered, logs } = createMockContext()
   apply(ctx)
-  await t.test('注册了 6 条路由', () => assert.equal(registered.length, 8))
+  await t.test('注册了 10 条路由', () => assert.equal(registered.length, 10))
   await t.test('全部挂在官方 /api 前缀下', () => {
     for (const r of registered) assert.ok(r.path.startsWith('/api/'), `非 /api 前缀: ${r.path}`)
   })
@@ -66,9 +82,10 @@ test("[1] 路由注册", async (t) => {
       `${API_PREFIX}list`, `${API_PREFIX}purge`, `${API_PREFIX}restore`,
       `${API_PREFIX}trash`, `${API_PREFIX}unarchive`, `${API_PREFIX}delete`,
       `${API_PREFIX}purgeExpired`, `${API_PREFIX}repairOrphans`,
+      `${API_PREFIX}cacheResidue`, `${API_PREFIX}purgeCacheResidue`,
     ].sort())
   })
-  await t.test('挂载日志被记录', () => assert.ok(logs.info.some((m) => m.includes('已挂载 8/8'))))
+  await t.test('挂载日志被记录', () => assert.ok(logs.info.some((m) => m.includes('已挂载 10/10'))))
 })
 
 test('返回 200 且带 items/summary/sources', async () => {
@@ -797,6 +814,162 @@ test("[8] P3 端到端：真实临时目录 + 隔离回收站根", async (t) => 
   })
 
   process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
+})
+
+test('投影缓存残留扫描只列孤儿，显式清理不误删正文/live/回收站缓存', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'sa-cache-'))
+  t.after(async () => {
+    process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
+    await rm(sandbox, { recursive: true, force: true })
+  })
+  process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
+  const sessionsRoot = join(sandbox, 'sessions')
+  const cwd = '/home/user/workspace/demo'
+  const trashedId = 'session-cache-trashed-0001'
+  const persistedId = 'session-cache-persisted-0001'
+  const liveId = 'session-cache-live-0001'
+  const orphanA = 'session-cache-orphan-0001'
+  const orphanB = 'session-cache-orphan-0002'
+  const trashedDir = join(sessionsRoot, projectKey(cwd), trashedId)
+  await mkdir(trashedDir, { recursive: true })
+  await writeFile(join(trashedDir, 'session.v3.jsonl.zstd'), 'x'.repeat(64), 'utf8')
+  let persistedHeaders = [hdr(trashedId, { cwd }), hdr(persistedId)]
+
+  const { ctx, registered, services } = createMockContext({
+    archivedSessionIds: [trashedId],
+    sessions: { list: () => [{ header: hdr(liveId) }], get: () => undefined },
+    persistence: { list: async () => persistedHeaders.map((header) => ({ header })), root: sessionsRoot },
+  })
+  const record = () => ({ identity: { formatVersion: 4 }, rows: { title: { ver: 1, seq: 0, val: 'x' } } })
+  const { rows, deleted } = installProjectionCacheTable(services, {
+    [trashedId]: record(),
+    [persistedId]: record(),
+    [liveId]: record(),
+    [orphanA]: record(),
+    [orphanB]: record(),
+  })
+  apply(ctx)
+  const del = registered.find((r) => r.path === `${API_PREFIX}delete`)
+  const scanRoute = registered.find((r) => r.path === `${API_PREFIX}cacheResidue`)
+  const cleanupRoute = registered.find((r) => r.path === `${API_PREFIX}purgeCacheResidue`)
+
+  await t.test('移入回收站不清投影缓存', async () => {
+    const res = await del.fetch(postJson(`${API_PREFIX}delete`, { sessionId: trashedId }))
+    const body = await res.json()
+    assert.equal(res.status, 200, JSON.stringify(body))
+    persistedHeaders = persistedHeaders.filter((header) => header.id !== trashedId)
+    assert.deepEqual(deleted, [], '移入回收站不应调用缓存 delete')
+    assert.equal(rows.has(trashedId), true)
+  })
+
+  await t.test('只读扫描只列出没有正文、live 或回收站保护的缓存', async () => {
+    const res = await scanRoute.fetch(post(`${API_PREFIX}cacheResidue`))
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.supported, true)
+    assert.equal(body.scanned, 5)
+    assert.deepEqual(body.items.map((item) => item.sessionId).sort(), [orphanA, orphanB].sort())
+    assert.equal(body.summary.count, 2)
+    assert.equal(body.summary.bytes, body.items.reduce((sum, item) => sum + item.bytes, 0))
+  })
+
+  await t.test('清理接口必须显式给 sessionIds', async () => {
+    const res = await cleanupRoute.fetch(postJson(`${API_PREFIX}purgeCacheResidue`, {}))
+    assert.equal(res.status, 400)
+    assert.deepEqual(deleted, [])
+  })
+
+  await t.test('显式清理只删除孤儿缓存，其余全部跳过', async () => {
+    const res = await cleanupRoute.fetch(postJson(`${API_PREFIX}purgeCacheResidue`, {
+      sessionIds: [orphanA, persistedId, liveId, trashedId, 'session-cache-missing'],
+    }))
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.supported, true)
+    assert.equal(body.removedCount, 1)
+    assert.equal(body.removed[0].sessionId, orphanA)
+    assert.equal(body.skippedCount, 4)
+    assert.equal(body.failedCount, 0)
+    const reasons = Object.fromEntries(body.skipped.map((item) => [item.sessionId, item.reason]))
+    assert.equal(reasons[persistedId], 'session-exists-or-trashed')
+    assert.equal(reasons[liveId], 'session-exists-or-trashed')
+    assert.equal(reasons[trashedId], 'session-exists-or-trashed')
+    assert.equal(reasons['session-cache-missing'], 'cache-not-found')
+    assert.deepEqual(deleted, [orphanA])
+    assert.deepEqual([...rows.keys()].sort(), [liveId, persistedId, orphanB, trashedId].sort())
+  })
+
+  await t.test('清理后只剩另一个孤儿', async () => {
+    const res = await scanRoute.fetch(post(`${API_PREFIX}cacheResidue`))
+    const body = await res.json()
+    assert.equal(body.summary.count, 1)
+    assert.equal(body.items[0].sessionId, orphanB)
+  })
+})
+
+test('永久清除成功后清理对应投影缓存；移入回收站时保留', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'sa-cache-purge-'))
+  t.after(async () => {
+    process.env.DSH_SESSION_ARCHIVE_ROOT = DEFAULT_ARCHIVE_ROOT
+    await rm(sandbox, { recursive: true, force: true })
+  })
+  process.env.DSH_SESSION_ARCHIVE_ROOT = join(sandbox, 'archive')
+  const sessionsRoot = join(sandbox, 'sessions')
+  const cwd = '/home/user/workspace/demo'
+  const sessionId = 'session-cache-purge-0001'
+  const dir = join(sessionsRoot, projectKey(cwd), sessionId)
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'session.v3.jsonl.zstd'), 'x'.repeat(64), 'utf8')
+  let persistedHeaders = [hdr(sessionId, { cwd })]
+
+  const { ctx, registered, services } = createMockContext({
+    archivedSessionIds: [sessionId],
+    sessions: { list: () => [], get: () => undefined },
+    persistence: { list: async () => persistedHeaders.map((header) => ({ header })), root: sessionsRoot },
+  })
+  const record = () => ({ identity: { formatVersion: 4 }, rows: { title: { ver: 1, seq: 0, val: 'x' } } })
+  const { table, rows, deleted } = installProjectionCacheTable(services, { [sessionId]: record() })
+  // 走真实宿主优先的 storageDomain.get('session_projcache') 路径。
+  services.storageDomain = {
+    get: (name) => (name === 'session_projcache'
+      ? { table: (tableName) => (tableName === 'sessions' ? table : undefined) }
+      : undefined),
+  }
+  apply(ctx)
+  const del = registered.find((r) => r.path === `${API_PREFIX}delete`)
+  const purge = registered.find((r) => r.path === `${API_PREFIX}purge`)
+  const scanRoute = registered.find((r) => r.path === `${API_PREFIX}cacheResidue`)
+
+  const delRes = await del.fetch(postJson(`${API_PREFIX}delete`, { sessionId }))
+  const delBody = await delRes.json()
+  assert.equal(delRes.status, 200, JSON.stringify(delBody))
+  persistedHeaders = []
+  assert.equal(rows.has(sessionId), true, '移入回收站时应保留缓存')
+  assert.deepEqual(deleted, [])
+
+  const before = await (await scanRoute.fetch(post(`${API_PREFIX}cacheResidue`))).json()
+  assert.deepEqual(before.items, [], '回收站中的会话缓存受保护，不应列为残留')
+
+  const res = await purge.fetch(postJson(`${API_PREFIX}purge`, { sessionId }))
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.purged, true)
+  assert.equal(body.cacheCleanup?.supported, true)
+  assert.equal(body.cacheCleanup?.removedCount, 1)
+  assert.equal(body.cacheCleanup?.removed?.[0]?.sessionId, sessionId)
+  assert.equal(rows.has(sessionId), false, '永久清除后对应缓存应被删除')
+  assert.deepEqual(deleted, [sessionId])
+})
+
+test('cacheResidue 在宿主未暴露投影缓存表时明确返回 supported:false', async () => {
+  const { ctx, registered } = createMockContext()
+  apply(ctx)
+  const route = registered.find((r) => r.path === `${API_PREFIX}cacheResidue`)
+  const res = await route.fetch(post(`${API_PREFIX}cacheResidue`))
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.supported, false)
+  assert.deepEqual(body.items, [])
 })
 
 after(() => removeTempDir(DEFAULT_ARCHIVE_ROOT))

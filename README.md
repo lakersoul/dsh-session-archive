@@ -3,7 +3,7 @@
 DSH Web 插件：**会话归档管理** —— 恢复已归档会话、把会话删除到**可恢复的回收站**、以及手动管理该回收站。
 
 > 状态：**已完成并在真实运行环境使用中**。已在 DSH `0.1.5-rc.2` → `0.3.0-rc.1` 上验证；
-> 13 套测试（12 套自包含单元/回归 + 1 套宿主组装）及真实运行时 e2e 51 项通过。
+> 13 套测试（12 套自包含单元/回归 + 1 套宿主组装）及真实运行时 e2e 54 项通过。
 
 [English](./README_EN.md) · **中文**
 
@@ -105,7 +105,7 @@ patches/dsh-session-archive/
 │   ├── DETAIL.zh.md
 │   └── preview.svg           # 640×300 功能预览图（无文字，明暗主题通用）
 ├── lib/
-│   ├── index.js              # 宿主：8 条 /api 路由 + 删除流水线
+│   ├── index.js              # 宿主：10 条 /api 路由 + 删除流水线
 │   ├── paths.js              # ★ 路径推导（唯一有误删风险的代码）
 │   ├── archive-list.js       # 归档列表装配（含标题回填）
 │   ├── unarchive.js          # 取消归档（原生优先 + 回退）
@@ -123,7 +123,7 @@ patches/dsh-session-archive/
 | **P1** | 宿主只读：归档列表（`lib/archive-list.js` + `list` 路由） | ✅ 完成 |
 | **P2** | 宿主恢复：`unarchive`（`lib/unarchive.js` + 路由，含陈旧标记处理） | ✅ 完成 |
 | **P3** | 宿主删除：回收站软删全链路（`lib/trash.js` + `lib/trash-io.js` + 3 条路由 + 幽灵回归测试） | ✅ 完成 |
-| **P4** | 客户端 UI：`settings.section` 页面（双页签 + 二次确认 + 容量提示） | ✅ 完成 |
+| **P4** | 客户端 UI：`settings.section` 页面（三页签 + 二次确认 + 容量提示） | ✅ 完成 |
 | **P5** | 加固：可配置容量、手动批量清理、内容完整性测试、文档 | ✅ 完成 |
 
 ### 已验证 / 未验证 的边界（诚实清单）
@@ -147,7 +147,7 @@ patches/dsh-session-archive/
 
 | 验证项 | 结果 |
 |---|---|
-| 插件在真实运行时挂载、8 条路由注册成功 | ✅ |
+| 插件在真实运行时挂载、10 条路由注册成功 | ✅ |
 | `workspaceRegistry.state.archivedSessionIds` 真实可读 | ✅ |
 | 全部依赖服务可用（connection / registry / persistence / sessions / projectionCache / agents） | ✅ |
 | launch token → cookie 认证链路 | ✅ |
@@ -157,6 +157,7 @@ patches/dsh-session-archive/
 | 客户端半边：boot 清单登记、`client.js` 进入预载批次、投递下的 bundle 含本插件代码且为 `__ModuleLoader__` 格式、含设置页座位 id | ✅ |
 | **live 会话路径**（打开过再删除，走 `detachEntered`）：删除后不再是 live、可恢复、逐字节一致 | ✅ |
 | 恢复到原工作区后 `reattached: true`（含 `createCanonical` / `attachSession`） | ✅ |
+| 投影缓存残留扫描可访问真实存储域；永久清除后对应缓存被同步删除 | ✅ |
 
 **浏览器实际渲染**已由使用者在真实页面确认（页签出现、归档/删除/恢复/彻底清除均可用）。
 
@@ -165,6 +166,7 @@ patches/dsh-session-archive/
 - 会话工件必须是**规范布局** `session.v<N>.jsonl[.zstd]`。旧扁平布局 `session.jsonl.zstd`
   会被宿主自己的后端拒绝（`legacyLayout`），本插件同样不处理。
 - **DSH 0.3 智能体持有会话**：若 `sessionData` 服务存在，删除前会先确认所有权：`agents` 不可读或读取失败时 fail-closed 返回 `session-ownership-unknown`（503）；`agents` 仍持有会话（含空闲态）时返回 `session-agent-owned`（409）。两者都在任何磁盘操作前拒绝；结束任务并重启 DSH 后可按冷会话处理。旧版本路径下仅真正运行中返回 `session-running`（409），但读取 `agents` 状态失败同样 fail-closed。列表会为这类归档会话下发 `agentOwned`，设置页据此预先禁用删除按钮。
+- **投影缓存残留**：DSH 的 `session_projcache` 没有内置回收/保留接口。移入回收站与从回收站恢复时**保留**缓存（恢复需要复用 title 等投影）；永久清除（单条或批量）成功后才按 id best-effort 清理对应缓存。设置页「缓存残留」页签只读扫描“无持久化正文、无 live 会话、也不在回收站”的孤儿缓存并展示估算容量，清理必须由用户显式确认，调用前还会逐项重新核验。
 - 归档会话的**标题**通过日志回填取得：实时会话走 `sessionTitle`（零开销），
   冷会话走 `sessionQuery.observeSession()`（宿主按 revision 缓存）。
   为控制开销，**每次列表最多回填 24 个**冷会话，其余等下次调用补齐；
@@ -182,7 +184,7 @@ patches/dsh-session-archive/
 |---|---|---|
 | 读/写归档集合 | `workspaceRegistry.state.archivedSessionIds`、`.global.set()` | 中 |
 | 摘工作区归属 | `WorkspaceEntity.detachSession(id)` | 低（公开） |
-| ~~清投影缓存~~ | **已移除**：核对后确认删除时清缓存既无必要（缓存行无法让已删会话复活）又有害（毁掉 title 等派生数据） | — |
+| 投影缓存残留清理 | `storageDomain.get('session_projcache').table('sessions')`（优先，`keys/get/delete`）；不可用时回退 `sessionProjectionCache.table` | **高**（内部诊断面；DSH 0.3 没有公开的删除 API） |
 | 发布移除事件 | `sessions.get/flush/liveEntryFor/detachEntered`（实时）<br>`sessionPersistence.open` → `Session.fromRestore` → `enter/announce/detach`（冷） | 低（已在 0.1.5-rc.1 实测通过） |
 | 定位会话目录 | `sessionPersistence.locate()`（**未导出**）→ 退回自算路径 | **高** |
 
@@ -207,6 +209,8 @@ patches/dsh-session-archive/
 | `sessionArchive.restore` | 从回收站恢复到原位置 |
 | `sessionArchive.purge` | 彻底清除单条（不可逆） |
 | `sessionArchive.purgeExpired` | 批量清理，需显式指定 `sessionIds` / `oldestCount` / `onlyExpired` |
+| `sessionArchive.cacheResidue` | 只读扫描投影缓存残留：无正文、无 live、无回收站保护；返回数量、估算容量与 sessionId 列表 |
+| `sessionArchive.purgeCacheResidue` | 显式清理指定缓存残留（`sessionIds`，逐项重新确认为孤儿后只删缓存） |
 | `sessionArchive.repairOrphans` | 把「磁盘上有、但无任何工作区记账」的孤立会话挂回原工作区（幂等） |
 
 ## 安装
@@ -261,7 +265,7 @@ npm test                 # 12 套自包含单元/回归测试（不需要安装 
 npm run test:host        # 1 套宿主组装测试（需要已安装 DSH，隔离 DSH_HOME）
 npm run test:all         # unit + host（不含 e2e）
 npm run coverage         # 单元层覆盖率（Node 内置 V8 覆盖率）
-npm run e2e              # 真实 DSH 运行时端到端（51 项，起隔离实例，约 1–2 分钟）
+npm run e2e              # 真实 DSH 运行时端到端（54 项，起隔离实例，约 1–2 分钟）
 ```
 
 默认的 `npm test` 只运行不依赖本机 DSH 安装的套件，不需要会话夹具环境变量。`npm run test:host` 需要本机已安装 DSH：它会在临时 `DSH_HOME` 中用真实加载器装配插件；`DSH_BIN` 未设置时按 PATH 或默认路径查找。

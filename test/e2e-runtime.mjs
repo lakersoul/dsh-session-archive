@@ -302,6 +302,10 @@ try {
     JSON.stringify(trash.body)?.slice(0, 400))
   console.log(`    → 回收站 ${trash.body?.summary?.total ?? '?'} 条`)
 
+  const cacheResidue = await callRoute('cacheResidue')
+  check('★ cacheResidue 可访问真实投影缓存存储域', cacheResidue.status === 200 && cacheResidue.body?.supported === true,
+    `status=${cacheResidue.status} body=${JSON.stringify(cacheResidue.body)?.slice(0, 400)}`)
+
   const badDelete = await callRoute('delete', {})
   check('delete 缺 sessionId → 400（fail-loud，不静默成功）', badDelete.status === 400,
     `status=${badDelete.status} body=${JSON.stringify(badDelete.body)?.slice(0, 300)}`)
@@ -478,6 +482,19 @@ try {
   check('释放 Agent 后可删除会话', afterRelease.status === 200,
     `status=${afterRelease.status} body=${JSON.stringify(afterRelease.body)?.slice(0, 300)}`)
   check('释放后删除确实移走目录', !existsSync(agentDir), `dir=${agentDir}`)
+
+  const trashedCache = await callRoute('cacheResidue')
+  check('回收站中的会话缓存不列为残留',
+    trashedCache.status === 200 && trashedCache.body?.supported === true
+      && !(trashedCache.body?.items ?? []).some((item) => item.sessionId === AGENT_ID),
+    `status=${trashedCache.status} body=${JSON.stringify(trashedCache.body)?.slice(0, 400)}`)
+  const purgedAgent = await callRoute('purge', { sessionId: AGENT_ID })
+  check('★ 永久清除真实会话后同步清理其投影缓存',
+    purgedAgent.status === 200 && purgedAgent.body?.purged === true
+      && purgedAgent.body?.cacheCleanup?.supported === true
+      && purgedAgent.body?.cacheCleanup?.removedCount === 1
+      && purgedAgent.body?.cacheCleanup?.removed?.[0]?.sessionId === AGENT_ID,
+    `status=${purgedAgent.status} body=${JSON.stringify(purgedAgent.body)?.slice(0, 600)}`)
 
 } catch (error) {
   check('端到端流程未抛异常', false, String(error?.stack ?? error))

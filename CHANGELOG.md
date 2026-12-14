@@ -7,9 +7,10 @@
 - 测试分层：`npm test` 运行 12 套自包含单元/回归测试，`npm run test:host` 运行 1 套宿主组装测试，`npm run e2e` 运行真实运行时端到端；13 套测试全部使用 Node 内置 `node:test`，并由 `node --test` 直接运行。
 - 测试夹具自包含：`paths.disk` 自行构造临时磁盘夹具，e2e 通过 harness 在隔离 `DSH_HOME` 中创建并物化会话，不再依赖 `DSH_TEST_SESSIONS_ROOT` / `SA_SAMPLE_SESSIONS`；公共临时目录、DSH CLI 与 mock context 工具集中在 `test/support/`。
 - e2e 增加真实 Agent 持有会话场景：idle Agent 持有期间删除返回 409，list 下发 `agentOwned:true`，释放 Agent 后清除且才允许删除。
+- 投影缓存维护：永久清除成功（单条/批量）后 best-effort 清理对应 `session_projcache` 记录；移入回收站与恢复仍保留缓存。新增只读 `cacheResidue` 与显式 `purgeCacheResidue` 端点、设置页「缓存残留」页签与中英文文案；清理前逐项重新核验孤儿状态。通过 `storageDomain.get('session_projcache')` 访问缓存表，不可用时回退 `sessionProjectionCache.table`，均不可用则明确报告不支持。
 - 所有权策略补强：旧路径下 `agents.get` 抛错同样 fail-closed；归档列表下发 `agentOwned`，前端预先禁用删除按钮，并为两种所有权错误提供中英文提示。
 - 测试健壮性：install / composition 等临时目录改用 `t.after` 清理；Windows junction 测试不再使用"相对链接"的假阳性断言；README 修正 `paths.disk` 与路由数量描述并补充 `sessionData` 依赖。
-- 验证：12 + 1 套测试与 51 项隔离端到端检查通过。
+- 验证：12 + 1 套测试与 54 项隔离端到端检查通过。
 
 # 更新日志
 

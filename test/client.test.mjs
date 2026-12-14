@@ -187,7 +187,10 @@ test('客户端 API 前缀 === 宿主 API_PREFIX', () => {
  * （`runAction(key, endpoint, ...)`），静态匹配抓不到。显式声明反而让
  * "两端契约"变成可见、可维护、可断言的资产。
  */
-const CLIENT_ENDPOINTS = ['list', 'trash', 'unarchive', 'delete', 'restore', 'purge', 'purgeExpired', 'repairOrphans']
+const CLIENT_ENDPOINTS = [
+  'list', 'trash', 'unarchive', 'delete', 'restore', 'purge', 'purgeExpired', 'repairOrphans',
+  'cacheResidue', 'purgeCacheResidue',
+]
 
 function registeredHostRoutes() {
   const registered = new Set()
@@ -232,9 +235,10 @@ test('客户端 UI 确实调用了这些端点（清单不是空头承诺）', (
   assert.ok(source.includes("callHost('list')"), '应直接调用 list')
   assert.ok(source.includes("callHost('trash')"), '应直接调用 trash')
   // 其余通过 runAction 的 endpoint 参数调用
-  for (const ep of ['unarchive', 'delete', 'restore', 'purge', 'purgeExpired', 'repairOrphans']) {
+  for (const ep of ['unarchive', 'delete', 'restore', 'purge', 'purgeExpired', 'repairOrphans', 'purgeCacheResidue']) {
     assert.ok(source.includes(`'${ep}'`), `应出现端点字面量 ${ep}`)
   }
+  assert.ok(source.includes("callHost('cacheResidue')"), '应直接调用 cacheResidue')
 })
 
 test("[3b] ★ 删除按钮的禁用条件（回归：打开过的归档会话删不掉）", async (t) => {
@@ -342,10 +346,11 @@ function flatten(node, out = []) {
     assert.ok(text.includes('T:title'), `应含标题，实际: ${text.slice(0, 200)}`)
     assert.ok(text.includes('T:loading'), '应含加载态')
   })
-  test('两个页签都在（已归档 / 回收站）', () => {
+  test('三个页签都在（已归档 / 回收站 / 缓存残留）', () => {
     const text = flatten(renderSection(Section)).join(' | ')
     assert.ok(text.includes('T:tabArchived'), `应含"已归档"页签，实际: ${text.slice(0, 200)}`)
     assert.ok(text.includes('T:tabTrash'), '应含"回收站"页签')
+    assert.ok(text.includes('T:tabCache'), '应含"缓存残留"页签')
   })
   test('组件是函数（React 组件契约）', () => {
     assert.equal(typeof Section, 'function')

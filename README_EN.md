@@ -3,7 +3,7 @@
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
 > Status: **complete and in real use.** Verified on DSH `0.1.5-rc.2` → `0.3.0-rc.1`;
-> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 51-check real-runtime e2e pass.
+> 13 suites (12 self-contained unit/regression + 1 host assembly) plus a 54-check real-runtime e2e pass.
 
 **English** · [中文](./README.md)
 
@@ -122,7 +122,7 @@ patches/dsh-session-archive/
 | **P1** | Host read-only: archive list (`lib/archive-list.js` + `list` route) | ✅ done |
 | **P2** | Host restore: `unarchive` (`lib/unarchive.js` + route, including stale marks) | ✅ done |
 | **P3** | Host delete: the full trash soft-delete chain (`lib/trash.js` + `lib/trash-io.js` + routes + ghost regression tests) | ✅ done |
-| **P4** | Client UI: the `settings.section` page (two tabs + two-step confirmation + capacity hints) | ✅ done |
+| **P4** | Client UI: the `settings.section` page (three tabs + two-step confirmation + capacity hints) | ✅ done |
 | **P5** | Hardening: configurable capacity, manual batch cleanup, content-integrity tests, documentation | ✅ done |
 
 ## Verified / unverified boundary (honest list)
@@ -143,7 +143,7 @@ patches/dsh-session-archive/
 
 | Check | Result |
 |---|---|
-| Plugin mounts in a real runtime, all 8 routes register | ✅ |
+| Plugin mounts in a real runtime, all 10 routes register | ✅ |
 | `workspaceRegistry.state.archivedSessionIds` readable at runtime | ✅ |
 | All dependent services available (connection / registry / persistence / sessions / projectionCache / agents) | ✅ |
 | launch token → cookie authentication chain | ✅ |
@@ -153,6 +153,7 @@ patches/dsh-session-archive/
 | Client half: registered in the boot manifest, `client.js` in a preload batch, delivered bundle contains the plugin code in `__ModuleLoader__` form with the settings section id | ✅ |
 | **Live session path** (deleted after being opened, via `detachEntered`): no longer live afterwards, restorable, byte-identical | ✅ |
 | Restore re-attaches to the original workspace (`reattached: true`, covering `createCanonical` / `attachSession`) | ✅ |
+| Projection-cache residue scan reaches the real storage domain; permanent purge removes the matching cache record | ✅ |
 
 **Browser rendering** has been confirmed by the user on a real page (the tabs appear; archive / delete / restore / purge all work).
 
@@ -165,6 +166,11 @@ patches/dsh-session-archive/
   returns `session-agent-owned` (409) before any filesystem operation. Release the owner or restart DSH, then delete as a cold session.
   In the legacy path only a running session returns `session-running` (409), but an `agents.get()` failure is also fail-closed.
   The list response marks such archived sessions with `agentOwned`, and the settings page pre-disables their delete button.
+- **Projection-cache residue**: DSH's `session_projcache` has no built-in eviction/retention API. Deleting into the trash and
+  restoring keep the cache (restoring needs its `title` and other projections). Only a successful permanent purge tries to
+  clear the matching cache record by id. The settings page's Cache residue tab scans orphan records (no persisted body,
+  no live session, and no trash entry), shows estimated size, and requires explicit user confirmation; each requested id
+  is re-validated as an orphan before deletion.
 - Archived session **titles** come from log backfill: live sessions use `sessionTitle` (zero cost), cold sessions use
   `sessionQuery.observeSession()` (the host caches by revision). To bound the cost, **at most 24 cold sessions are
   backfilled per list call**; the rest fill in on later calls, and the UI falls back to the sessionId when a title is unavailable.
@@ -181,7 +187,7 @@ The remaining interfaces are **internal fields, not public API** — the main ri
 |---|---|---|
 | Read/write the archive set | `workspaceRegistry.state.archivedSessionIds`, `.setState()`, `.enqueueOperation()` | medium |
 | Detach workspace accounting | `WorkspaceEntity.detachSession(id)` | low (public) |
-| ~~Clear the projection cache~~ | **Removed**: inspection showed clearing on delete is both unnecessary (a cache row cannot resurrect a deleted session) and harmful (it destroys `title` and other derived data) | — |
+| Projection-cache residue cleanup | `storageDomain.get('session_projcache').table('sessions')` (preferred; `keys/get/delete`); falls back to `sessionProjectionCache.table` when unavailable | **high** (internal diagnostic surface; DSH 0.3 exposes no public delete API) |
 | Publish removal | `sessions.get/flush/liveEntryFor/detachEntered` (live)<br>`sessionPersistence.open` → prepare/enter/announce (cold) | low |
 | Locate a session directory | `sessionPersistence.locate()` (**not exported**) → falls back to computing the path | **high** |
 
@@ -206,6 +212,8 @@ All live behind the official `/api` fence (`isTrustedApiRequest` + cookie auth) 
 | `sessionArchive.restore` | Restore from the trash to the original location |
 | `sessionArchive.purge` | Permanently remove one entry (irreversible) |
 | `sessionArchive.purgeExpired` | Batch cleanup; requires an explicit `sessionIds` / `oldestCount` / `onlyExpired` |
+| `sessionArchive.cacheResidue` | Read-only projection-cache residue scan: no body, live session, or trash protection; returns count, estimated bytes, and sessionId list |
+| `sessionArchive.purgeCacheResidue` | Explicitly clear selected cache residue (`sessionIds`; each id is re-validated as an orphan before cache-only deletion) |
 | `sessionArchive.repairOrphans` | Re-attach sessions that exist on disk but are accounted by no workspace (idempotent) |
 
 ## Install
@@ -260,7 +268,7 @@ npm test                 # 12 self-contained unit/regression suites (DSH install
 npm run test:host        # 1 host assembly suite (needs an installed DSH, isolated DSH_HOME)
 npm run test:all         # unit + host (does not include e2e)
 npm run coverage         # unit-tier coverage (Node's built-in V8 coverage)
-npm run e2e              # real DSH runtime end-to-end (51 checks, isolated instance, ~1–2 min)
+npm run e2e              # real DSH runtime end-to-end (54 checks, isolated instance, ~1–2 min)
 ```
 
 The default `npm test` runs only suites that do not need a local DSH installation and requires no session-fixture environment variables. `npm run test:host` needs an installed DSH: it assembles the plugin with the real loader in a temporary `DSH_HOME`; when `DSH_BIN` is unset, it resolves from PATH or the default path.
