@@ -10,6 +10,7 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import {
   DEFAULT_LIMITS,
   META_FILENAME,
@@ -26,19 +27,6 @@ import {
   validateMeta,
   verifyDeletableSessionDir,
 } from '../lib/trash.js'
-
-let passed = 0
-let failed = 0
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
 
 const SID = 'session-40e1e744-f81a-4209-b840-e443b982d289'
 const goodDir = (over = {}) => ({
@@ -337,6 +325,3 @@ test('同时间戳按 id 稳定排序', () => {
   const sorted = sortByDeleteOrder([{ sessionId: 'b', deletedAt: 1 }, { sessionId: 'a', deletedAt: 1 }])
   assert.deepEqual(sorted.map((e) => e.sessionId), ['a', 'b'])
 })
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)

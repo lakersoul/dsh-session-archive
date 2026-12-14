@@ -55,6 +55,8 @@
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/paths.js && node --check lib/archive-list.js && node --check lib/unarchive.js && node --check lib/trash.js && node --check lib/trash-io.js && node --check install.mjs",
     "test": "node test/run.mjs",
+    "test:host": "node test/run.mjs --tier=host",
+    "test:all": "node test/run.mjs --tier=all",
     "coverage": "node test/coverage.mjs",
     "e2e": "node test/e2e-runtime.mjs"
   },

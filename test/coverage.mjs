@@ -6,6 +6,7 @@
  * 尤其在**删除/恢复**这类不可逆路径上（本项目最容易出事的地方）。
  *
  * 只统计 lib/ 下的插件自身代码；测试文件不计入。
+ * 默认只运行 unit 层套件（不需要安装 DSH）；host 层由 `npm run test:host` 单独运行。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -13,26 +14,11 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SUITES } from './suites.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
 const LIB_DIR = join(PKG_DIR, 'lib')
-
-/** 逐套件执行，收集 V8 覆盖。 */
-const SUITES = [
-  'paths.test.mjs',
-  'paths.disk.test.mjs',
-  'archive-list.test.mjs',
-  'unarchive.test.mjs',
-  'trash.test.mjs',
-  'trash-io.test.mjs',
-  'hardening.test.mjs',
-  'host.apply.test.mjs',
-  'ghost-regression.test.mjs',
-  'client.test.mjs',
-  'install.test.mjs',
-  'composition.test.mjs',
-]
 
 /**
  * 用 `--experimental-test-coverage` 不行（我们不是 node:test），改用 inspector。
@@ -72,13 +58,14 @@ function accumulate(coverageDir, totals) {
     for (const script of json.result ?? []) {
       const url = script.url ?? ''
       if (!url.startsWith('file://')) continue
-      const path = url.slice('file://'.length)
-      if (!path.startsWith(LIB_DIR)) continue
-      const key = relative(LIB_DIR, path)
+      let filePath
+      try { filePath = fileURLToPath(url) } catch { continue }
+      if (!filePath.startsWith(LIB_DIR)) continue
+      const key = relative(LIB_DIR, filePath)
       if (!totals.has(key)) totals.set(key, { ranges: new Map(), text: null })
       const entry = totals.get(key)
       if (entry.text === null) {
-        try { entry.text = readFileSync(path, 'utf8') } catch { /* ignore */ }
+        try { entry.text = readFileSync(filePath, 'utf8') } catch { /* ignore */ }
       }
       // 合并区间：同一位置只要命中过一次就算覆盖
       for (const fn of script.functions ?? []) {
@@ -136,16 +123,16 @@ function lineCoverage(entry) {
   return { total, covered, lines: result }
 }
 
-console.log('跑全部套件并采集覆盖…\n')
+console.log('跑单元套件并采集覆盖…\n')
 const totals = new Map()
 const suiteFailures = []
-for (const suite of SUITES) {
-  const { dir, status, stdout } = runSuiteWithCoverage(suite)
+const unitSuites = SUITES.filter((suite) => suite.tier === 'unit')
+for (const suite of unitSuites) {
+  const { dir, status } = runSuiteWithCoverage(suite.file)
   accumulate(dir, totals)
   rmSync(dir, { recursive: true, force: true })
-  const skipped = (stdout ?? '').includes('跳过')
-  process.stdout.write(`  ${status === 0 ? '✓' : '✗'} ${suite}${skipped ? '（含跳过）' : ''}\n`)
-  if (status !== 0) suiteFailures.push(suite)
+  process.stdout.write(`  ${status === 0 ? '✓' : '✗'} ${suite.file}\n`)
+  if (status !== 0) suiteFailures.push(suite.file)
 }
 
 console.log('\n' + '='.repeat(72))

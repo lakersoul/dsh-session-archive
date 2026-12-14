@@ -1,45 +1,58 @@
 /**
- * 测试入口：按顺序跑全部测试，任一失败即非零退出。
- * 运行：node test/run.mjs
+ * 测试入口：按层运行套件。
+ * 运行：node test/run.mjs [--tier=unit|host|all]
+ *   unit（默认）  不需要安装 DSH 的自包含单元/回归套件
+ *   host          需要已安装 DSH 的宿主组装/接口套件
+ *   all           unit + host（不含 e2e）
  */
 
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { SUITES } from './suites.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+const TIERS = { unit: '单元/回归（自包含）', host: '宿主（需要已安装 DSH）', all: '全部（unit + host）' }
 
-const SUITES = [
-  ['路径编码（硬编码期望值）', 'paths.test.mjs'],
-  ['路径编码（真实磁盘交叉验证）', 'paths.disk.test.mjs'],
-  ['归档列表解析', 'archive-list.test.mjs'],
-  ['恢复归档（含并发不丢更新）', 'unarchive.test.mjs'],
-  ['回收站纯逻辑（防误删校验/容量策略）', 'trash.test.mjs'],
-  ['回收站文件操作（含失败回滚）', 'trash-io.test.mjs'],
-  ['host half apply 冒烟 + P3 端到端', 'host.apply.test.mjs'],
-  ['★ 幽灵回归（删除后不再复活）', 'ghost-regression.test.mjs'],
-  ['client bundle 格式与座位契约', 'client.test.mjs'],
-  ['P5 加固（内容完整性/容量拦截/手动清理）', 'hardening.test.mjs'],
-  ['install.mjs 生命周期（沙盒 profile）', 'install.test.mjs'],
-  ['组装树（隔离 DSH_HOME，真实加载器）', 'composition.test.mjs'],
-  ['DSH 0.3 智能体所有权保护', 'windows-owner.test.mjs'],
-]
+let tier = 'unit'
+for (const arg of process.argv.slice(2)) {
+  if (arg === '--tier=unit') tier = 'unit'
+  else if (arg === '--tier=host') tier = 'host'
+  else if (arg === '--tier=all') tier = 'all'
+  else {
+    console.error(`未知参数：${arg}。用法：node test/run.mjs [--tier=unit|host|all]`)
+    process.exit(64)
+  }
+}
 
+const suites = SUITES.filter((suite) => tier === 'all' || suite.tier === tier)
+if (suites.length === 0) {
+  console.error(`没有 tier=${tier} 的测试套件`)
+  process.exit(1)
+}
+
+let passedSuites = 0
 let failedSuites = 0
 
-for (const [label, file] of SUITES) {
+for (const { label, file } of suites) {
   console.log(`\n${'═'.repeat(60)}\n▶ ${label}  (${file})\n${'═'.repeat(60)}`)
   const result = spawnSync(process.execPath, [join(HERE, file)], { stdio: 'inherit' })
-  if (result.status !== 0) {
+  if (result.error !== undefined) {
+    failedSuites++
+    console.error(`\n✗ ${label} 无法启动（${result.error.message}）`)
+  } else if (result.status !== 0) {
     failedSuites++
     console.error(`\n✗ ${label} 失败（退出码 ${result.status}）`)
+  } else {
+    passedSuites++
   }
 }
 
 console.log(`\n${'═'.repeat(60)}`)
+console.log(`层级：${TIERS[tier]}；通过 ${passedSuites} 套，失败 ${failedSuites} 套（共 ${suites.length} 套）`)
 if (failedSuites === 0) {
-  console.log(`全部测试套件通过 ✓（共 ${SUITES.length} 套）`)
+  console.log(`全部测试套件通过 ✓（共 ${suites.length} 套）`)
   process.exit(0)
 }
-console.error(`有 ${failedSuites}/${SUITES.length} 套测试失败 ✗`)
+console.error(`有 ${failedSuites}/${suites.length} 套测试失败 ✗`)
 process.exit(1)

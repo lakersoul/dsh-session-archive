@@ -1,14 +1,13 @@
 /**
- * 路径编码单测。
+ * 路径编码单测（期望值来自明确的编码规则，不读取本机真实会话目录）。
  *
  * 运行：node test/paths.test.mjs
  *
- * 这些断言的期望值直接取自本机 `~/.dsh/sessions/` 下的**真实目录名**，
- * 所以它能真正证明"我的复刻与宿主一致"，而不只是"我的复刻自洽"。
- * 若宿主升级改了编码，这里会立刻红 —— 这正是本文件存在的意义。
+ * 真实宿主创建的目录布局由 `npm run e2e` 在隔离 DSH_HOME 中对照验证。
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import { join } from 'node:path'
 import {
   compressionSuffix,
@@ -21,21 +20,6 @@ import {
   sessionDir,
   candidateSessionDirs,
 } from '../lib/paths.js'
-
-let passed = 0
-let failed = 0
-
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}`)
-    console.error(`      ${error.message}`)
-  }
-}
 
 console.log('\n[1] projectKey 对照典型项目路径编码')
 const SAMPLE_PROJECT_DIRS = [
@@ -159,6 +143,3 @@ test('去重', () => {
 test('没有任何可用输入时返回空数组（调用方须拒绝删除）', () => {
   assert.deepEqual(candidateSessionDirs({ sessionId: 's1' }), [])
 })
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)

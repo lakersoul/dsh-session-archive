@@ -9,6 +9,7 @@
  */
 
 import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
 import {
   STATE,
   activityOf,
@@ -17,18 +18,6 @@ import {
   resolveArchivedSessions,
 } from '../lib/archive-list.js'
 
-let passed = 0
-let failed = 0
-function test(label, fn) {
-  try {
-    fn()
-    passed++
-    console.log(`  ✓ ${label}`)
-  } catch (error) {
-    failed++
-    console.error(`  ✗ ${label}\n      ${error.message}`)
-  }
-}
 const hdr = (id, extra = {}) => ({ id, createdAt: 1000, updatedAt: 2000, cwd: '/w', ...extra })
 
 console.log('\n[1] headerOf：两种持久化形状都要认')
@@ -213,6 +202,3 @@ test('summary.running 计数正确', () => {
   assert.equal(summary.running, 1)
   assert.equal(summary.live, 2)
 })
-
-console.log(`\n${failed === 0 ? '全部通过' : '有失败'}: ${passed} passed, ${failed} failed\n`)
-process.exit(failed === 0 ? 0 : 1)

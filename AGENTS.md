@@ -23,7 +23,8 @@
 
 ## 开发与验证
 
-- **语法与单测**：`npm run check`、`npm test`（13 套单元与回归测试）。
-- **端到端验证**：`npm run e2e`（需通过 `SA_SAMPLE_SESSIONS` 传入合成样本目录，起隔离 web 实例）。
+- **语法与单测**：`npm run check`、`npm test`（13 套；未设置 `DSH_TEST_SESSIONS_ROOT` 时 `paths.disk.test.mjs` 显式跳过，不计为通过；`npm run test:strict` 不允许跳过）。
+- **端到端验证**：`npm run e2e`（需通过 `SA_SAMPLE_SESSIONS` 传入合成样本目录；e2e 需要已安装的 DSH，可用 `DSH_BIN` 指定 CLI；起隔离 web 实例）。
+- **测试环境**：变量与夹具说明见 `README.md`「测试」。
 - **改动生效**：改宿主 `lib/*.js` 需重启 DSH；改 `lib/client.js` 需硬刷新页面。
 - **DSH 升级适配**：按 `README.md`「版本适配」接口表逐项核对宿主源码，再跑 `npm run e2e` 验证整条链路。
