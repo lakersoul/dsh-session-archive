@@ -8,11 +8,11 @@ const root = makeTempDir('sa-owner-test-')
 process.env.DSH_SESSION_ARCHIVE_ROOT = root
 after(() => removeTempDir(root))
 
-async function requestDelete({ agents, sessionData = {} } = {}) {
+async function requestDelete({ agents, sessionData = {}, legacy = false } = {}) {
   let persistenceEnumerated = false
   const { ctx, registered } = createMockContext({
     archivedSessionIds: [],
-    sessionData,
+    sessionData: legacy ? undefined : sessionData,
     agents,
     sessions: { get: () => ({ header: { id: 'owned-session' } }) },
     persistence: { list: () => { persistenceEnumerated = true; return [] } },
@@ -56,4 +56,31 @@ test('所有权信息不可读时 fail-closed（agents.get 抛错）', async () 
   const body = await response.json()
   assert.equal(body.error, 'session-ownership-unknown')
   assert.equal(persistenceEnumerated, false, 'refuse before touching session persistence or disk')
+})
+
+test('旧路径 agents.get 抛错时返回 503，而不是直接 500', async () => {
+  const { response, persistenceEnumerated } = await requestDelete({
+    legacy: true,
+    agents: { get: () => { throw new Error('agents unavailable') } },
+  })
+  assert.equal(response.status, 503)
+  const body = await response.json()
+  assert.equal(body.error, 'session-ownership-unknown')
+  assert.equal(persistenceEnumerated, false, 'refuse before touching session persistence or disk')
+})
+
+test('list 给 Agent 持有的归档会话下发 agentOwned 标记', async () => {
+  const { ctx, registered } = createMockContext({
+    archivedSessionIds: ['owned-session'],
+    sessionData: {},
+    agents: { get: () => ({ status: 'idle' }) },
+    headers: [{ id: 'owned-session', cwd: '/w', createdAt: 1, updatedAt: 2 }],
+  })
+  apply(ctx)
+  const route = registered.find((r) => r.path === `${API_PREFIX}list`)
+  const response = await route.fetch(new Request('http://localhost/api/sessionArchive.list', { method: 'POST' }))
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.items[0]?.agentOwned, true)
+  assert.equal(body.summary.agentOwned, 1)
 })

@@ -240,12 +240,14 @@ test('客户端 UI 确实调用了这些端点（清单不是空头承诺）', (
 test("[3b] ★ 删除按钮的禁用条件（回归：打开过的归档会话删不掉）", async (t) => {
   const source = readFileSync(CLIENT_PATH, 'utf8')
 
-  await t.test('删除按钮的 disabled 只依据 running，不依据 live', () => {
+  await t.test('删除按钮的 disabled 只依据 running / agentOwned，不依据 live', () => {
     // 找归档行删除按钮的 disabled 表达式
-    const m = /disabled: busy !== null \|\| item\.state === 'missing' \|\| item\.(\w+),/.exec(source)
+    const m = /disabled: busy !== null \|\| item\.state === 'missing' \|\| item\.(\w+)(?: \|\| item\.(\w+))?,/.exec(source)
     assert.ok(m !== null, '未找到删除按钮的 disabled 表达式（结构可能已变）')
-    assert.equal(m[1], 'running',
-      `删除按钮应只因 running 禁用，实际依据 item.${m[1]} —— ` +
+    const conditions = [m[1], m[2]].filter(Boolean)
+    assert.deepEqual(conditions, ['running', 'agentOwned'],
+      `删除按钮应依据 running / agentOwned 禁用，实际为 ${conditions.join(' / ')}`)
+    assert.ok(!conditions.includes('live'),
       'live 只表示"打开过"，用它禁用会让用户无法删除看过的归档会话')
   })
   await t.test('源码中不存在 "item.live" 直接作为禁用条件', () => {
@@ -255,10 +257,13 @@ test("[3b] ★ 删除按钮的禁用条件（回归：打开过的归档会话�
   await t.test('运行中与已打开有各自的文案（不会混淆）', () => {
     assert.ok(source.includes("running: '（运行中，需先暂停）'"), '应有 running 文案')
     assert.ok(source.includes("opened: '（已打开）'"), '应有 opened 文案')
+    assert.ok(source.includes("agentOwned: '（由 DSH 运行时持有，重启后可删除）'"), '应有 agentOwned 文案')
+    assert.ok(source.includes('errAgentOwned') && source.includes('errOwnershipUnknown'),
+      '应有 Agent 所有权错误的本地化文案键')
   })
-  await t.test('meta 行同时处理 running 与 live 两种状态', () => {
-    assert.ok(/item\.running \? t\('running'\) : \(item\.live \? t\('opened'\) : null\)/.test(source),
-      'meta 行应区分 running / live')
+  await t.test('meta 行同时处理 running / agentOwned / live 三种状态', () => {
+    assert.ok(/item\.running \? t\('running'\) : \(item\.agentOwned \? t\('agentOwned'\) : \(item\.live \? t\('opened'\) : null\)\)/.test(source),
+      'meta 行应区分 running / agentOwned / live')
   })
 })
 

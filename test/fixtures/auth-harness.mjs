@@ -30,6 +30,12 @@ function json(status, body) {
 
 export function apply(ctx) {
   const ownedAgents = new Map()
+  ctx.effect(() => () => {
+    for (const handle of ownedAgents.values()) {
+      try { Promise.resolve(handle.dispose?.()).catch(() => { /* best effort */ }) } catch { /* ignore */ }
+    }
+    ownedAgents.clear()
+  }, `${name}.ownedAgents`)
   const out = process.env.SA_HARNESS_OUT
   if (typeof out === 'string' && out.length > 0) {
     ctx.inject(['connection'], (c) => {

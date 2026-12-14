@@ -95,7 +95,7 @@ test('missing 条目的字段全部为安全空值', () => {
 test('解析结果里不含"删除标记"之类的副作用字段', () => {
   const { items } = resolveArchivedSessions({ archivedIds: ['ghost'] })
   assert.deepEqual(Object.keys(items[0]).sort(), [
-    'activityAt', 'createdAt', 'cwd', 'live', 'running', 'sessionId', 'state', 'title', 'updatedAt',
+    'activityAt', 'agentOwned', 'createdAt', 'cwd', 'live', 'running', 'sessionId', 'state', 'title', 'updatedAt',
   ])
 })
 
@@ -140,12 +140,12 @@ test('ok / missing / live 分别计数', () => {
     liveHeaders: [hdr('a')],
     persistedItems: [hdr('b'), hdr('c')],
   })
-  assert.deepEqual(summary, { total: 4, ok: 3, missing: 1, live: 1, running: 0 })
+  assert.deepEqual(summary, { total: 4, ok: 3, missing: 1, live: 1, running: 0, agentOwned: 0 })
 })
 test('空输入不炸', () => {
   const { items, summary } = resolveArchivedSessions()
   assert.deepEqual(items, [])
-  assert.deepEqual(summary, { total: 0, ok: 0, missing: 0, live: 0, running: 0 })
+  assert.deepEqual(summary, { total: 0, ok: 0, missing: 0, live: 0, running: 0, agentOwned: 0 })
 })
 test('archivedIds 非数组时按空处理', () => {
   const { summary } = resolveArchivedSessions({ archivedIds: 'not-an-array' })
@@ -192,4 +192,25 @@ test('summary.running 计数正确', () => {
   })
   assert.equal(summary.running, 1)
   assert.equal(summary.live, 2)
+})
+test('agentOwnedIds 命中时 agentOwned 为 true 且 summary 计数', () => {
+  const { items, summary } = resolveArchivedSessions({
+    archivedIds: ['a', 'b'],
+    persistedItems: [hdr('a'), hdr('b')],
+    agentOwnedIds: new Set(['b']),
+  })
+  const byId = Object.fromEntries(items.map((i) => [i.sessionId, i]))
+  assert.equal(byId.a.agentOwned, false)
+  assert.equal(byId.b.agentOwned, true)
+  assert.equal(summary.agentOwned, 1)
+})
+test('agentOwnedIds 接受数组形式，缺省时全部 false', () => {
+  const withArray = resolveArchivedSessions({ archivedIds: ['a'], persistedItems: [hdr('a')], agentOwnedIds: ['a'] })
+  assert.equal(withArray.items[0].agentOwned, true)
+  const withDefault = resolveArchivedSessions({ archivedIds: ['a'], persistedItems: [hdr('a')] })
+  assert.equal(withDefault.items[0].agentOwned, false)
+})
+test('missing 条目 agentOwned 恒为 false', () => {
+  const { items } = resolveArchivedSessions({ archivedIds: ['ghost'], agentOwnedIds: new Set(['ghost']) })
+  assert.equal(items[0].agentOwned, false)
 })
