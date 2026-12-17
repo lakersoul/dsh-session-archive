@@ -21,7 +21,7 @@ import { makeTempDir, removeTempDir } from './support/temp.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
-const NAME = 'dsh-session-archive'
+const NAME = '@lakersoul/dsh-session-archive'
 
 /**
  * 造一个隔离的 DSH_HOME，里面放一个只加载本插件的 profile。
@@ -47,6 +47,7 @@ function makeIsolatedHome({ extraPatch = null } = {}) {
     writeFileSync(join(profileDir, 'cordis.patch.yml'), extraPatch, 'utf8')
   }
   // 让 <profile>/node_modules/<name> 指回本包（等同 install.mjs 做的事）
+  mkdirSync(dirname(join(profileDir, 'node_modules', NAME)), { recursive: true })
   symlinkSync(PKG_DIR, join(profileDir, 'node_modules', NAME), process.platform === 'win32' ? 'junction' : 'dir')
   return { home, profileDir }
 }

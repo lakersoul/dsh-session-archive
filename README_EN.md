@@ -1,4 +1,4 @@
-# dsh-session-archive
+# @lakersoul/dsh-session-archive
 
 A DSH Web plugin for **session archive management** — restore archived sessions, delete sessions into a **recoverable trash**, and manage that trash by hand.
 
@@ -93,7 +93,7 @@ The trash therefore lives **outside** the `sessions` root but on the **same devi
 ## Directory layout
 
 ```
-patches/dsh-session-archive/
+patches/@lakersoul/dsh-session-archive/
 ├── package.json              # includes icon / exports (locale, icon) / files
 ├── cordis.patch.yml          # inserts only its own row, disables nothing native
 ├── install.mjs               # idempotent install/uninstall (enforces the "no native row disabled" invariant)
@@ -218,6 +218,14 @@ All live behind the official `/api` fence (`isTrustedApiRequest` + cookie auth) 
 
 ## Install
 
+From npmjs (package name `@lakersoul/dsh-session-archive`; the unscoped `dsh-session-archive` is owned by another maintainer):
+
+```bash
+dsh plugin --profile web add @lakersoul/dsh-session-archive
+```
+
+Source / local-link installation:
+
 ```bash
 node install.mjs --dry-run     # preflight: print the changes only
 node install.mjs               # the regular bundle channel (automatic backups)
@@ -225,6 +233,7 @@ node install.mjs --remove      # uninstall
 ```
 
 **Restart DSH** afterwards (bundles are read at startup). Defaults to `${DSH_HOME:-~/.dsh}/profiles/web` (override with `--profile <dir>`; uses directory junctions on Windows and symlinks on POSIX).
+An existing unscoped local installation (`dsh-session-archive`) is migrated to the new package name on the next `node install.mjs` run; the old dependency, bundle entry, link, and manual insert block are removed.
 
 ## Version compatibility
 

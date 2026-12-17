@@ -745,7 +745,7 @@ test("[7] 不变量：宿主半边不触碰原生服务替换", async (t) => {
   await t.test('挂载日志声明"不替换任何原生服务"', () => {
     assert.ok(logs.info.some((m) => m.includes('不替换任何原生服务')))
   })
-  await t.test('插件名与包名一致', () => assert.equal(name, 'dsh-session-archive'))
+  await t.test('插件名与包名一致', () => assert.equal(name, '@lakersoul/dsh-session-archive'))
 })
 
 test("[8] P3 端到端：真实临时目录 + 隔离回收站根", async (t) => {

@@ -170,7 +170,7 @@ function makeLocaleMock() {
   })
   test('注册了 zh 与 en 两套字典', () => {
     assert.deepEqual(dicts.map((d) => d.id).sort(), ['en', 'zh'])
-    for (const d of dicts) assert.equal(d.ns, 'dsh-session-archive')
+    for (const d of dicts) assert.equal(d.ns, '@lakersoul/dsh-session-archive')
   })
 }
 

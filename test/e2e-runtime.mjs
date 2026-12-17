@@ -27,7 +27,7 @@ import { makeTempDir, removeTempDir } from './support/temp.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
-const NAME = 'dsh-session-archive'
+const NAME = '@lakersoul/dsh-session-archive'
 const REAL_PROFILE = process.env.SA_REAL_PROFILE || join(homedir(), '.dsh', 'profiles', 'web')
 const PORT = Number(process.env.SA_E2E_PORT || 4092)
 
@@ -63,6 +63,7 @@ function buildIsolatedHome() {
   }
 
   // 关键：本插件自身也要链进沙盒 node_modules（真实 profile 里没有它）
+  mkdirSync(dirname(join(nm, NAME)), { recursive: true })
   try {
     symlinkSync(PKG_DIR, join(nm, NAME), process.platform === 'win32' ? 'junction' : 'dir')
   } catch { /* ignore */ }
@@ -79,7 +80,7 @@ function buildIsolatedHome() {
   // 测试专用：装入 auth harness（手动通道，绝对路径），用于取得认证入口 URL。
   //
   // 关键：夹具必须放在**本包目录之外**并带自己的 package.json。
-  // 否则 dsh-client-modules 会按"最近的 package.json"把它归到 dsh-session-archive
+  // 否则 dsh-client-modules 会按"最近的 package.json"把它归到 @lakersoul/dsh-session-archive
   // 名下，导致 "resolves from multiple active Loader sources" 启动失败。
   const harnessDir = join(home, 'harness')
   mkdirSync(harnessDir, { recursive: true })
@@ -258,7 +259,7 @@ try {
   check('首页可取（带 cookie）', indexHtml.length > 0, `长度 ${indexHtml.length}`)
   check('首页注入了 __DSH_BOOT__ 清单', indexHtml.includes('__DSH_BOOT__'))
   check('★ boot 清单里登记了本插件的客户端模块', indexHtml.includes(NAME),
-    '在 __DSH_BOOT__ 里找不到 dsh-session-archive —— 客户端半边未被装配')
+    '在 __DSH_BOOT__ 里找不到 @lakersoul/dsh-session-archive —— 客户端半边未被装配')
   check('★ boot 清单把本插件的 client.js 排进了预载批次（会被投递到浏览器）',
     indexHtml.includes(`${NAME}/client.js`),
     `未在预载列表里看到 ${NAME}/client.js`)

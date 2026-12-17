@@ -1,4 +1,4 @@
-# dsh-session-archive
+# @lakersoul/dsh-session-archive
 
 DSH Web 插件：**会话归档管理** —— 恢复已归档会话、把会话删除到**可恢复的回收站**、以及手动管理该回收站。
 
@@ -94,7 +94,7 @@ if (ids.has(header.id)) throw new Error(`duplicate JSONL session id ... appears 
 ## 目录结构
 
 ```
-patches/dsh-session-archive/
+patches/@lakersoul/dsh-session-archive/
 ├── package.json              # 含 icon / exports（locale、icon）/ files
 ├── cordis.patch.yml          # 只 insert 自己一行，不 disabled 任何原生行
 ├── install.mjs               # 幂等安装/卸载（含"不得禁用原生行"的不变量校验）
@@ -215,6 +215,14 @@ patches/dsh-session-archive/
 
 ## 安装
 
+从 npmjs 安装（包名 `@lakersoul/dsh-session-archive`；无作用域的 `dsh-session-archive` 已被其他维护者占用）：
+
+```bash
+dsh plugin --profile web add @lakersoul/dsh-session-archive
+```
+
+源码 / 本地 link 安装：
+
 ```bash
 node install.mjs --dry-run     # 预检：只打印将做的改动
 node install.mjs               # 正规 bundle 通道（自动备份）
@@ -222,6 +230,7 @@ node install.mjs --remove      # 卸载
 ```
 
 安装后需**重启 DSH**（bundles 在启动时读取）。默认目标为 `${DSH_HOME:-~/.dsh}/profiles/web`（可用 `--profile <目录>` 覆盖；Windows 下自动使用目录联接 junction，POSIX 下使用符号链接）。
+旧的无作用域本地安装（`dsh-session-archive`）在下一次 `node install.mjs` 时会自动迁移到新包名，并移除旧的依赖、bundle 项、链接和手动 insert 段。
 
 ## 版本适配
 

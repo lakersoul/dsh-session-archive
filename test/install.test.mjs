@@ -20,7 +20,7 @@ import { makeTempDir, removeTempDir } from './support/temp.mjs'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
 const INSTALL = join(PKG_DIR, 'install.mjs')
-const NAME = 'dsh-session-archive'
+const NAME = '@lakersoul/dsh-session-archive'
 const ROW_ID = 'session-archive'
 
 /** 造一个与真实 profile 同构的沙盒。 */
@@ -256,5 +256,53 @@ test("[8] 边界：manifest 缺失 / 非法 JSON", async (t) => {
   await t.test('非法 JSON → 明确报错并退出 1', () => {
     assert.equal(r2.status, 1)
     assert.ok(r2.stderr.includes('不是合法 JSON'))
+  })
+})
+
+test('[9] 旧无作用域安装迁移到 @lakersoul 包名', async (t) => {
+  const legacyName = 'dsh-session-archive'
+  const sandbox = makeSandbox({
+    manifestExtra: {
+      dependencies: { [legacyName]: `link:${PKG_DIR}` },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', legacyName] } },
+    },
+  })
+  t.after(() => removeTempDir(sandbox))
+  const legacyBlock = [
+    `# ── ${legacyName}:begin（本段由 install.mjs 生成/维护）`,
+    '# 手动通道：把插件行写进 profile 自己的 patch 层（绝对路径）。',
+    '- insert:',
+    `    - id: ${ROW_ID}`,
+    `      name: '${join(PKG_DIR, 'lib', 'index.js')}'`,
+    `# ── ${legacyName}:end`,
+  ].join('\n')
+  writeFileSync(join(sandbox, 'cordis.patch.yml'), `# profile patch\n${legacyBlock}\n`, 'utf8')
+  const legacyLink = join(sandbox, 'node_modules', legacyName)
+  symlinkSync(PKG_DIR, legacyLink, process.platform === 'win32' ? 'junction' : 'dir')
+
+  const r = runInstaller(sandbox)
+  await t.test('安装成功且备份文件名不含作用域分隔符', () => {
+    assert.equal(r.status, 0, r.stderr)
+    const backups = readdirSync(sandbox).filter((f) => f.startsWith('package.json.bak-'))
+    assert.equal(backups.length, 1)
+    assert.equal(backups[0].includes('/'), false)
+  })
+  await t.test('manifest 与 bundles 都切到新包名并移除旧项', () => {
+    const manifest = readManifest(sandbox)
+    assert.equal(manifest.dependencies[legacyName], undefined)
+    assert.equal(manifest.dependencies[NAME], `link:${PKG_DIR}`)
+    assert.equal(manifest.dsh.profile.bundles.includes(legacyName), false)
+    assert.ok(manifest.dsh.profile.bundles.includes(NAME))
+  })
+  await t.test('旧链接被移除，新作用域链接指向本包', () => {
+    assert.equal(existsSync(legacyLink), false)
+    const newLink = join(sandbox, 'node_modules', NAME)
+    assert.equal(realpathSync(newLink), realpathSync(PKG_DIR))
+  })
+  await t.test('旧手动 insert 段被摘除', () => {
+    const patch = readFileSync(join(sandbox, 'cordis.patch.yml'), 'utf8')
+    assert.equal(patch.includes(`${legacyName}:begin`), false)
+    assert.equal(patch.includes(`${legacyName}:end`), false)
+    assert.ok(patch.includes('# profile patch'))
   })
 })

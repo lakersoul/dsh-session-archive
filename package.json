@@ -1,5 +1,5 @@
 {
-  "name": "dsh-session-archive",
+  "name": "@lakersoul/dsh-session-archive",
   "version": "0.9.0",
   "description": "DSH web plugin: session archive management — restore archived sessions, delete them into a recoverable trash, and manage that trash manually. No native service replacement, no DOM injection, no self-updater.",
   "repository": {
@@ -74,5 +74,9 @@
   "engines": {
     "node": ">=20",
     "dsh": ">=0.1.5-rc.2 <0.4.0-0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

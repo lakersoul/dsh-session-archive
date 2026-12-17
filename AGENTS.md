@@ -1,4 +1,4 @@
-# dsh-session-archive
+# @lakersoul/dsh-session-archive
 
 无构建纯 JS 的 DSH Web 插件（宿主 `lib/index.js` 提供 `/api` 路由，客户端 `lib/client.js` 注册设置页「已归档 / 回收站 / 缓存残留」），负责会话取消归档、软删除至可恢复回收站、恢复/彻底清除、投影缓存残留维护与孤立会话修复。
 

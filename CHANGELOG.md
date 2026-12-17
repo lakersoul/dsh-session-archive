@@ -9,6 +9,7 @@
 - e2e 增加真实 Agent 持有会话场景：idle Agent 持有期间删除返回 409，list 下发 `agentOwned:true`，释放 Agent 后清除且才允许删除。
 - 投影缓存维护：永久清除成功（单条/批量）后 best-effort 清理对应 `session_projcache` 记录；移入回收站与恢复仍保留缓存。新增只读 `cacheResidue` 与显式 `purgeCacheResidue` 端点、设置页「缓存残留」页签与中英文文案；清理前逐项重新核验孤儿状态。通过 `storageDomain.get('session_projcache')` 访问缓存表，不可用时回退 `sessionProjectionCache.table`，均不可用则明确报告不支持。
 - 纠正 DSH 兼容性声明：在顶层 `engines.dsh` 声明 `>=0.1.5-rc.2 <0.4.0-0`。DSH 0.3 的 app-boot 会读取该字段并用 `includePrerelease: true` 判定，之前的“DSH 不读取 engines.dsh / 静态区间无法覆盖 rc”的说明已过时。
+- npm 发布包名改为 `@lakersoul/dsh-session-archive`（npm 上无作用域 `dsh-session-archive` 已被其他维护者占用）；同步更新包身份、bundle 行名、客户端模块 id 与 locale namespace。安装器支持 scoped 路径，并自动迁移旧的无作用域本地依赖、bundle 项、链接和手动 insert 段；备份文件名改为安全的 slug。`publishConfig` 指向 npmjs.org 且 `access: public`。
 - 所有权策略补强：旧路径下 `agents.get` 抛错同样 fail-closed；归档列表下发 `agentOwned`，前端预先禁用删除按钮，并为两种所有权错误提供中英文提示。
 - 测试健壮性：install / composition 等临时目录改用 `t.after` 清理；Windows junction 测试不再使用"相对链接"的假阳性断言；README 修正 `paths.disk` 与路由数量描述并补充 `sessionData` 依赖。
 - 验证：12 + 1 套测试与 54 项隔离端到端检查通过。

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * dsh-session-archive —— profile 安装 / 卸载脚本（幂等）
+ * @lakersoul/dsh-session-archive —— profile 安装 / 卸载脚本（幂等）
  *
  * 两条挂载通道。本脚本每次都把「另一种通道」清干净：同一个包若从两个 Loader
  * 源出现，dsh-client-modules 会直接抛错（"resolves from multiple active
@@ -8,9 +8,9 @@
  *
  *  A. 正规 bundle 通道（默认）
  *     · <profile>/package.json
- *         dependencies["dsh-session-archive"] = "link:<本包绝对路径>"
- *         dsh.profile.bundles 追加 "dsh-session-archive"
- *     · <profile>/node_modules/dsh-session-archive → 本包目录（符号链接）
+ *         dependencies["@lakersoul/dsh-session-archive"] = "link:<本包绝对路径>"
+ *         dsh.profile.bundles 追加 "@lakersoul/dsh-session-archive"
+ *     · <profile>/node_modules/@lakersoul/dsh-session-archive → 本包目录（符号链接）
  *     · 清掉 <profile>/cordis.patch.yml 里的手动 insert 段
  *     装配来源：本包内的 cordis.patch.yml（package.json 的 dsh.bundle.patch）。
  *
@@ -52,7 +52,9 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const NAME = 'dsh-session-archive'
+const NAME = '@lakersoul/dsh-session-archive'
+const LEGACY_NAMES = ['dsh-session-archive']
+const BACKUP_TAG = NAME.replaceAll('/', '_')
 const ROW_ID = 'session-archive'
 const PKG_DIR = dirname(fileURLToPath(import.meta.url))
 const BUNDLE_PATCH = join(PKG_DIR, 'cordis.patch.yml')
@@ -116,7 +118,33 @@ const bundles = Array.isArray(manifest.dsh.profile.bundles)
 const patchRaw = existsSync(PATCH) ? readFileSync(PATCH, 'utf8') : ''
 const crlf = (patchRaw.match(/\r\n/g) ?? []).length > (patchRaw.match(/(?<!\r)\n/g) ?? []).length
 const patchText = crlf ? patchRaw.replace(/\r\n/g, '\n') : patchRaw
-const hadBlock = patchText.includes(BEGIN)
+
+/** 摘除旧无作用域包名留下的手动 insert 段（markers 与当前包名不同）。 */
+function stripLegacyBlocks(text) {
+  let out = text
+  let removed = 0
+  for (const legacy of LEGACY_NAMES) {
+    const begin = `# ── ${legacy}:begin（本段由 install.mjs 生成/维护）`
+    const end = `# ── ${legacy}:end`
+    for (;;) {
+      const start = out.indexOf(begin)
+      if (start < 0) break
+      const endAt = out.indexOf(end, start)
+      if (endAt < 0) break
+      let tail = endAt + end.length
+      if (out[tail] === '\n') tail += 1
+      const body = (out.slice(0, start) + out.slice(tail)).replace(/\n+$/, '')
+      out = body === '' ? '' : `${body}\n`
+      removed += 1
+    }
+  }
+  return { text: out, removed }
+}
+
+const legacyPatch = stripLegacyBlocks(patchText)
+const patchBase = legacyPatch.text
+if (legacyPatch.removed > 0) note(`cordis.patch.yml 摘除旧包名的手动 insert 段（${legacyPatch.removed} 处）`)
+const hadBlock = patchBase.includes(BEGIN)
 
 const manualBlock = [
   BEGIN,
@@ -167,10 +195,21 @@ const wantManual = !remove && manual
 const wantDep = !remove
 const wantLink = !remove
 
+/** 旧的无作用域包名只有在它实际 link 到本目录时才视为本插件的遗留安装。 */
+const ownedLegacyNames = LEGACY_NAMES.filter((legacy) => {
+  const spec = deps[legacy]
+  if (typeof spec !== 'string' || !spec.startsWith('link:')) return false
+  return tryRealpath(resolve(PROFILE, spec.slice('link:'.length))) === tryRealpath(PKG_DIR)
+})
+
 if (wantDep && deps[NAME] !== SPEC) note(`manifest dependencies["${NAME}"]: ${deps[NAME] ?? '(无)'} → ${SPEC}`)
 if (!wantDep && deps[NAME] !== undefined) note(`manifest 删除 dependencies["${NAME}"]`)
 if (wantDep) deps[NAME] = SPEC
 else delete deps[NAME]
+for (const legacy of ownedLegacyNames) {
+  if (Object.hasOwn(deps, legacy)) note(`manifest 删除旧包名依赖 "${legacy}"（迁移到 ${NAME}）`)
+  delete deps[legacy]
+}
 
 const inBundles = bundles.includes(NAME)
 if (wantBundle && !inBundles) note(`dsh.profile.bundles 追加 "${NAME}"（置于末位）`)
@@ -178,6 +217,13 @@ if (!wantBundle && inBundles) note(`dsh.profile.bundles 移除 "${NAME}"`)
 if (wantBundle && !inBundles) bundles.push(NAME)
 if (!wantBundle) {
   const kept = bundles.filter((entry) => entry !== NAME)
+  bundles.length = 0
+  bundles.push(...kept)
+}
+for (const legacy of ownedLegacyNames) {
+  if (!bundles.includes(legacy)) continue
+  note(`dsh.profile.bundles 移除旧包名 "${legacy}"（迁移到 ${NAME}）`)
+  const kept = bundles.filter((entry) => entry !== legacy)
   bundles.length = 0
   bundles.push(...kept)
 }
@@ -215,9 +261,21 @@ if (wantLink && linkState === 'other') note(`修正符号链接 ${LINK} → ${PK
 if (wantLink && linkState === 'not-a-link') fail(`已存在同名实体目录（非链接）：${LINK}，请先人工确认`)
 if (!wantLink && linkState !== 'absent') note(`删除符号链接 ${LINK}`)
 
+const legacyLinks = []
+for (const legacy of LEGACY_NAMES) {
+  const legacyLink = join(PROFILE, 'node_modules', legacy)
+  try {
+    const stat = lstatSync(legacyLink)
+    if (stat.isSymbolicLink() && tryRealpath(legacyLink) === tryRealpath(PKG_DIR)) legacyLinks.push(legacyLink)
+  } catch {
+    /* 旧链接不存在 */
+  }
+}
+for (const legacyLink of legacyLinks) note(`移除旧包名链接 ${legacyLink}（迁移到 ${NAME}）`)
+
 // ── 结果文本与校验 ──────────────────────────────────────────────────────────
 const nextManifest = `${JSON.stringify(manifest, null, 2)}\n`
-const patchBody = stripBlock(patchText)
+const patchBody = stripBlock(patchBase)
 const nextPatch = wantManual
   ? `${patchBody === '' ? '' : `${patchBody}\n`}${manualBlock}\n`
   : patchBody
@@ -278,14 +336,14 @@ if (plan.length === 0) {
 
 // ── 备份 + 落盘 ─────────────────────────────────────────────────────────────
 const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-const manifestBackup = `${MANIFEST}.bak-${NAME}-${stamp}`
+const manifestBackup = `${MANIFEST}.bak-${BACKUP_TAG}-${stamp}`
 copyFileSync(MANIFEST, manifestBackup)
 console.log(`[${NAME}] 已备份 manifest → ${manifestBackup}`)
 writeFileSync(MANIFEST, nextManifest, 'utf8')
 
 if (existsSync(PATCH) || wantManual) {
   if (existsSync(PATCH)) {
-    const patchBackup = `${PATCH}.bak-${NAME}-${stamp}`
+    const patchBackup = `${PATCH}.bak-${BACKUP_TAG}-${stamp}`
     copyFileSync(PATCH, patchBackup)
     console.log(`[${NAME}] 已备份 patch → ${patchBackup}`)
   }
@@ -299,6 +357,7 @@ if (wantLink) {
 } else if (linkState === 'ok' || linkState === 'other') {
   rmSync(LINK, { force: true })
 }
+for (const legacyLink of legacyLinks) rmSync(legacyLink, { force: true })
 
 console.log(`[${NAME}] 已写入 ✓`)
 console.log('')

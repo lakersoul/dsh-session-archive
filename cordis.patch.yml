@@ -1,4 +1,4 @@
-# dsh-session-archive —— bundle 装配层
+# @lakersoul/dsh-session-archive —— bundle 装配层
 #
 # 本文件只做一件事：把本插件自己插进组合。
 #
@@ -12,4 +12,4 @@
 # node_modules，按名字解析才能跟随包目录搬家。
 - insert:
     - id: session-archive
-      name: 'dsh-session-archive'
+      name: '@lakersoul/dsh-session-archive'
